@@ -1,0 +1,8 @@
+{
+  "name": "boaz",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/cases.test.mjs tests/fuzz.test.mjs"
+  }
+}

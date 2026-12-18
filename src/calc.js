@@ -1,0 +1,230 @@
+// Boaz 계산 (ver 0.01)
+// 기준: docs/calc-spec.md. 금액은 모두 원 단위 정수. 부동소수점 계산을 쓰지 않는다.
+
+export const AMOUNT_LIMIT = 1_000_000_000_000; // 1조 원 (이 값 이상은 막음)
+
+// ---------- 달 ----------
+
+const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+export function monthIndex(ym) {
+  const m = MONTH_RE.exec(ym);
+  if (!m) throw new Error(`잘못된 달: ${ym}`);
+  return Number(m[1]) * 12 + (Number(m[2]) - 1);
+}
+
+export function monthString(idx) {
+  const y = Math.floor(idx / 12);
+  const mo = idx - y * 12 + 1;
+  return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}`;
+}
+
+export function prevMonth(ym) {
+  return monthString(monthIndex(ym) - 1);
+}
+
+// ---------- 정수 검사 ----------
+
+// -0은 0으로 바꿔서 돌려준다 (−/+ 버튼과 0원이 만나면 -0이 생길 수 있음)
+function assertSafe(n, what) {
+  if (!Number.isSafeInteger(n)) throw new Error(`안전한 정수가 아님: ${what} = ${n}`);
+  return n === 0 ? 0 : n;
+}
+
+// ---------- 반올림 (10분의 1 퍼센트) ----------
+// numerator / denominator * 100 을 소수 첫째 자리까지, 0에서 먼 쪽으로 반올림.
+// 돌려주는 값은 10분의 1 퍼센트 정수 (7.1% → 71). denominator는 0보다 커야 한다.
+export function roundTenths(numerator, denominator) {
+  assertSafe(numerator, "numerator");
+  assertSafe(denominator, "denominator");
+  if (denominator <= 0) return null;
+  const n = BigInt(numerator);
+  const d = BigInt(denominator);
+  const neg = n < 0n;
+  const a = (neg ? -n : n) * 1000n; // 100(퍼센트) × 10(소수 첫째 자리)
+  let q = a / d;
+  const r = a % d;
+  if (r * 2n >= d) q += 1n; // 반 이상이면 올림 (절댓값 기준이라 0에서 먼 쪽)
+  const out = Number(neg ? -q : q);
+  return out === 0 ? 0 : out; // -0 방지
+}
+
+// ---------- 한 자산의 그 달 금액 ----------
+
+function sortedRecordMonths(asset) {
+  // 캐시 없이 매번 계산 (기록을 믿지 않고 원래 기록에서 다시)
+  return Object.keys(asset.records || {})
+    .map((k) => monthIndex(k))
+    .sort((a, b) => a - b);
+}
+
+export function value(asset, ym) {
+  const m = monthIndex(ym);
+  const start = monthIndex(asset.startMonth);
+  if (m < start) return null;
+  const months = sortedRecordMonths(asset);
+  let found = null;
+  for (const r of months) {
+    if (r < start) continue; // 시작 달 앞 기록은 쓰지 않음
+    if (r > m) break;
+    found = r;
+  }
+  if (found === null) return null;
+  const v = asset.records[monthString(found)];
+  return { value: assertSafe(v, `기록 ${asset.id} ${monthString(found)}`), carried: found !== m };
+}
+
+// ---------- 데이터 검사 ----------
+// 깨진 데이터는 조용히 빼지 않고 계산을 멈춘다 (명세 1번).
+export function validateData(data) {
+  if (!data || !Array.isArray(data.kinds) || !Array.isArray(data.assets)) throw new Error("데이터 모양이 틀림");
+  const ids = new Set();
+  for (const k of data.kinds) {
+    if (ids.has(k.id)) throw new Error(`종류 id 중복: ${k.id}`);
+    ids.add(k.id);
+    if (k.group !== "life" && k.group !== "retire" && k.group !== "debt") throw new Error(`잘못된 묶음: ${k.group}`);
+  }
+  for (const a of data.assets) {
+    if (!ids.has(a.kindId)) throw new Error(`종류 없음: ${a.kindId}`);
+    monthIndex(a.startMonth);
+    for (const [k, v] of Object.entries(a.records || {})) {
+      monthIndex(k);
+      assertSafe(v, `기록 ${a.id} ${k}`);
+    }
+  }
+}
+
+// ---------- 합계 ----------
+
+function groupOf(data, asset) {
+  const kind = data.kinds.find((k) => k.id === asset.kindId);
+  if (!kind) throw new Error(`종류 없음: ${asset.kindId}`);
+  if (kind.group !== "life" && kind.group !== "retire" && kind.group !== "debt") {
+    throw new Error(`잘못된 묶음: ${kind.group}`);
+  }
+  return kind.group;
+}
+
+export function totals(data, ym) {
+  validateData(data);
+  const showDebt = !!(data.settings && data.settings.showDebt);
+  let life = 0, retire = 0, debt = 0;
+  let visible = false;
+  for (const asset of data.assets) {
+    const v = value(asset, ym);
+    if (v === null) continue;
+    const g = groupOf(data, asset);
+    if (g === "life") { life = assertSafe(life + v.value, "life"); visible = true; }
+    else if (g === "retire") { retire = assertSafe(retire + v.value, "retire"); visible = true; }
+    else { debt = assertSafe(debt + v.value, "debt"); if (showDebt) visible = true; }
+  }
+  const assetsTotal = assertSafe(life + retire, "assetsTotal");
+  const net = visible ? assertSafe(showDebt ? assetsTotal - debt : assetsTotal, "net") : null;
+  return { life, retire, debt, assetsTotal, net, hasData: visible };
+}
+
+// ---------- 저번 달 대비 ----------
+
+export function change(data, ym) {
+  const now = totals(data, ym);
+  const before = totals(data, prevMonth(ym));
+  if (!now.hasData || !before.hasData) return null;
+  const diff = assertSafe(now.net - before.net, "diff");
+  const pctTenths = before.net === 0 ? null : roundTenths(diff, Math.abs(before.net));
+  return { diff, pctTenths };
+}
+
+// ---------- 입력 ----------
+
+export function checkAmount(v, allowNegative, isDebt = false) {
+  if (typeof v !== "number" || !Number.isInteger(v)) return "notInteger";
+  if (Math.abs(v) >= AMOUNT_LIMIT) return "tooLarge";
+  if (v < 0 && (isDebt || !allowNegative)) return "negative";
+  return null;
+}
+
+// 입력 칸 글자 → 금액. 쉼표는 있어도 되고 없어도 됨. 숫자 말고 다른 글자(소수점 포함)가 있으면 null.
+export function parseAmountText(text) {
+  if (typeof text !== "string") return null;
+  const raw = text.trim();
+  // 쉼표 없이 숫자만, 또는 세 자리마다 쉼표 (1,111,000). 그 밖은 null
+  if (!/^\d+$/.test(raw) && !/^\d{1,3}(,\d{3})+$/.test(raw)) return null;
+  const s = raw.replace(/,/g, "");
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+export function applyDelta(asset, ym, delta) {
+  const before = value(asset, prevMonth(ym));
+  const base = before === null ? 0 : before.value;
+  return assertSafe(base + delta, "applyDelta");
+}
+
+// ---------- 앞 달 채우기 ----------
+
+export function backfill(startMonth, firstMonth, firstValue, monthly) {
+  if (!Number.isSafeInteger(firstValue) || !Number.isSafeInteger(monthly)) return null;
+  if (firstValue < 0 || monthly < 0) return null; // 앞 달 채우기는 0원 이상 자산, 0원 이상 납입액만
+  const s = monthIndex(startMonth);
+  const f = monthIndex(firstMonth);
+  const out = {};
+  for (let k = s; k < f; k++) {
+    const v = firstValue - monthly * (f - k);
+    out[monthString(k)] = v < 0 ? 0 : assertSafe(v, "backfill");
+  }
+  return out;
+}
+
+// ---------- 부채 갚은 비율 ----------
+
+export function repaidTenths(initialLoan, remaining) {
+  if (initialLoan === null || initialLoan === undefined || initialLoan <= 0) return null;
+  if (remaining === null || remaining === undefined) return null;
+  assertSafe(remaining, "remaining");
+  if (remaining > initialLoan) return null;
+  return roundTenths(initialLoan - remaining, initialLoan);
+}
+
+// ---------- 저축 목표 ----------
+
+export function goalTenths(data, ym, target, kind, periodStartMonth) {
+  if (!(target > 0)) return null;
+  const now = totals(data, ym);
+  if (!now.hasData) return null;
+  if (kind === "net") return roundTenths(now.net, target);
+  if (kind === "period") {
+    if (monthIndex(ym) < monthIndex(periodStartMonth)) return null; // 기간 시작 전
+    const base = totals(data, prevMonth(periodStartMonth));
+    if (!base.hasData) return null;
+    return roundTenths(assertSafe(now.net - base.net, "goal"), target);
+  }
+  throw new Error(`잘못된 목표 종류: ${kind}`);
+}
+
+// ---------- 앱 안 검산 ----------
+// totals()와 다른 길로 다시 더해서 맞춰 본다.
+
+export function verify(data, ym) {
+  try {
+    const t = totals(data, ym);
+    const showDebt = !!(data.settings && data.settings.showDebt);
+    const lifeRetireIds = new Set(data.kinds.filter((k) => k.group !== "debt").map((k) => k.id));
+    let lifeRetire = 0, all = 0;
+    for (const a of data.assets) {
+      const v = value(a, ym);
+      if (v === null) continue;
+      all += v.value;
+      if (lifeRetireIds.has(a.kindId)) lifeRetire += v.value;
+    }
+    const ok =
+      t.life + t.retire === lifeRetire &&
+      t.life + t.retire + t.debt === all &&
+      t.assetsTotal === t.life + t.retire &&
+      (t.net === null) === !t.hasData &&
+      (t.net === null || t.net === (showDebt ? t.assetsTotal - t.debt : t.assetsTotal)) &&
+      [t.life, t.retire, t.debt, t.assetsTotal, lifeRetire, all].every(Number.isSafeInteger);
+    return ok;
+  } catch {
+    return false;
+  }
+}
