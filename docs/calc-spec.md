@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.02)
+# Boaz 계산 명세 (ver 0.03)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -28,6 +28,9 @@ data = {
   - 종류 id가 겹침, group이 셋 중 하나가 아님, 자산의 kindId에 맞는 종류가 없음
   - startMonth나 기록의 달이 "YYYY-MM" 모양이 아님
   - 기록 금액이 안전한 정수가 아님 (null 포함)
+  - 기록 금액이 5번 checkAmount를 통과하지 못함 (1조 이상, 부채인데 음수, allowNegative가 true가 아닌데 음수)
+  - 자산 id가 겹침, 자산 이름이나 종류 이름이 글자(string)가 아님
+  - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
 
 ## 2. 한 자산의 그 달 금액: value(asset, m)
@@ -118,6 +121,11 @@ data = {
 - backfill이 null이면 (금액이 음수이거나 정수가 아니면) 그대로 돌려준다.
 - 앱은 applyFill을 자산 추가 때(기록이 첫 금액 달 하나뿐일 때)에만 쓴다. 그래서 채우는 범위에 원래 기록이 있는 경우는 생기지 않는다.
 - 데이터 검사(1번)에 더함: filledMonths의 달은 모두 "YYYY-MM" 모양이고 startMonth보다 앞이면 안 되며, records에 있어야 한다.
+
+## 8-4. 여러 달 합계: monthlyTotals(data, from, to)
+
+- from부터 to까지 달마다 3번 totals와 똑같은 값({ month, life, retire, debt, assetsTotal, net, hasData })을 차례로 돌려준다. from > to면 빈 목록.
+- 백업·엑셀·그래프처럼 여러 달을 한꺼번에 볼 때 쓴다 (달마다 totals를 부르면 느려서). 결과는 totals와 1원도 달라서는 안 된다.
 
 ## 9. 앱 안 검산: verify(data, m)
 

@@ -65,15 +65,27 @@ export function refRoundTenths(numerator, denominator) {
 }
 
 // ---- data validation (spec section 1) ----------------------------------------
-function validateAsset(asset) {
+// stored months must lie in 1970-01 .. 2100-12 (ver 0.03)
+const DATA_MIN = 1970n * 12n;
+const DATA_MAX = 2100n * 12n + 11n;
+function isDataMonth(str) {
+  if (!isMonthString(str)) return false;
+  const i = monthIndex(str);
+  return i >= DATA_MIN && i <= DATA_MAX;
+}
+// isDebt: null when the group is unknown here (standalone asset); then the debt rule is checked by refValidateData
+function validateAsset(asset, isDebt = false) {
   if (!asset || typeof asset !== "object") throw new Error("bad asset");
-  if (!isMonthString(asset.startMonth)) throw new Error("bad startMonth: " + String(asset.startMonth));
+  if (!isDataMonth(asset.startMonth)) throw new Error("bad startMonth: " + String(asset.startMonth));
   const recs = asset.records;
   if (recs === null || typeof recs !== "object") throw new Error("bad records on asset " + asset.id);
+  const allowNeg = asset.allowNegative === true;
   for (const key of Object.keys(recs)) {
-    if (!isMonthString(key)) throw new Error("bad record month: " + key);
+    if (!isDataMonth(key)) throw new Error("bad record month: " + key);
     const v = recs[key];
     if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new Error("bad record value at " + key + ": " + String(v));
+    const why = refCheckAmount(v, allowNeg, isDebt);
+    if (why !== null) throw new Error("record at " + key + " fails checkAmount: " + why);
   }
   const h = asset.history;
   if (h !== undefined && h !== "new" && h !== "now" && h !== "filled") throw new Error("bad history: " + String(h));
@@ -102,13 +114,19 @@ export function refValidateData(data) {
     if (!k || typeof k !== "object") throw new Error("bad kind");
     if (seen.has(k.id)) throw new Error("duplicate kind id: " + String(k.id));
     if (k.group !== "life" && k.group !== "retire" && k.group !== "debt") throw new Error("bad group: " + String(k.group));
+    if (typeof k.name !== "string") throw new Error("kind name not a string: " + String(k.id));
     seen.set(k.id, k.group);
   }
   const assets = data.assets;
   if (!Array.isArray(assets)) throw new Error("bad assets");
+  const ids = new Set();
   for (const a of assets) {
-    validateAsset(a);
+    if (!a || typeof a !== "object") throw new Error("bad asset");
     if (!seen.has(a.kindId)) throw new Error("missing kind for asset " + String(a.id) + ": " + String(a.kindId));
+    validateAsset(a, seen.get(a.kindId) === "debt");
+    if (ids.has(a.id)) throw new Error("duplicate asset id: " + String(a.id));
+    ids.add(a.id);
+    if (typeof a.name !== "string") throw new Error("asset name not a string: " + String(a.id));
   }
 }
 

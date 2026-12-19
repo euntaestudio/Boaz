@@ -83,8 +83,13 @@ export function validateData(data) {
     if (ids.has(k.id)) throw new Error(`종류 id 중복: ${k.id}`);
     ids.add(k.id);
     if (k.group !== "life" && k.group !== "retire" && k.group !== "debt") throw new Error(`잘못된 묶음: ${k.group}`);
+    if (typeof k.name !== "string") throw new Error(`종류 이름이 글자가 아님: ${k.id}`);
   }
+  const assetIds = new Set();
   for (const a of data.assets) {
+    if (assetIds.has(a.id)) throw new Error(`자산 id 중복: ${a.id}`);
+    assetIds.add(a.id);
+    if (typeof a.name !== "string") throw new Error(`자산 이름이 글자가 아님: ${a.id}`);
     if (!ids.has(a.kindId)) throw new Error(`종류 없음: ${a.kindId}`);
     const h = a.history === undefined ? "new" : a.history;
     if (h !== "new" && h !== "now" && h !== "filled") throw new Error(`잘못된 처음 기록 방식: ${a.history}`);
@@ -96,12 +101,22 @@ export function validateData(data) {
         if (!a.records || !(fm in a.records)) throw new Error(`채운 달에 기록 없음: ${fm}`);
       }
     }
-    monthIndex(a.startMonth);
+    inYearRange(a.startMonth);
+    const isDebt = data.kinds.find((k) => k.id === a.kindId).group === "debt";
     for (const [k, v] of Object.entries(a.records || {})) {
-      monthIndex(k);
+      inYearRange(k);
       assertSafe(v, `기록 ${a.id} ${k}`);
+      const bad = checkAmount(v, a.allowNegative === true, isDebt);
+      if (bad) throw new Error(`기록 금액이 입력 규칙에 어긋남 (${bad}): ${a.id} ${k}`);
     }
   }
+}
+
+// 달은 1970-01 ~ 2100-12만 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
+export const MIN_MONTH = "1970-01", MAX_MONTH = "2100-12";
+function inYearRange(ym) {
+  const m = monthIndex(ym);
+  if (m < monthIndex(MIN_MONTH) || m > monthIndex(MAX_MONTH)) throw new Error(`달이 범위 밖: ${ym}`);
 }
 
 // ---------- 합계 ----------
@@ -329,4 +344,42 @@ export function verify(data, ym) {
   } catch {
     return false;
   }
+}
+
+// ---------- 여러 달 합계를 한 번에 (백업·엑셀·그래프용) ----------
+// from~to 달마다 totals()와 같은 { life, retire, debt, assetsTotal, net, hasData }를 돌려준다.
+// totals()를 달마다 부르면 느려서, 자산마다 기록을 한 번 정렬하고 달을 따라 한 번 훑는다.
+export function monthlyTotals(data, fromYm, toYm) {
+  validateData(data);
+  const showDebt = !!(data.settings && data.settings.showDebt);
+  const from = monthIndex(fromYm), to = monthIndex(toYm);
+  const n = Math.max(0, to - from + 1);
+  const life = new Array(n).fill(0), retire = new Array(n).fill(0), debt = new Array(n).fill(0);
+  const visible = new Array(n).fill(false);
+  for (const a of data.assets) {
+    const g = groupOf(data, a);
+    const start = monthIndex(a.startMonth);
+    const recs = Object.keys(a.records || {})
+      .map((k) => [monthIndex(k), a.records[k]])
+      .filter(([r]) => r >= start)
+      .sort((x, y) => x[0] - y[0]);
+    let j = -1, cur = null;
+    // from 이전 기록 중 마지막을 찾아 둠 (이어 쓰기)
+    while (j + 1 < recs.length && recs[j + 1][0] < from) { j++; cur = recs[j][1]; }
+    for (let i = 0; i < n; i++) {
+      const m = from + i;
+      while (j + 1 < recs.length && recs[j + 1][0] <= m) { j++; cur = recs[j][1]; }
+      if (j < 0) continue;
+      if (g === "life") { life[i] = assertSafe(life[i] + cur, "life"); visible[i] = true; }
+      else if (g === "retire") { retire[i] = assertSafe(retire[i] + cur, "retire"); visible[i] = true; }
+      else { debt[i] = assertSafe(debt[i] + cur, "debt"); if (showDebt) visible[i] = true; }
+    }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const assetsTotal = assertSafe(life[i] + retire[i], "assetsTotal");
+    const net = visible[i] ? assertSafe(showDebt ? assetsTotal - debt[i] : assetsTotal, "net") : null;
+    out.push({ month: monthString(from + i), life: life[i] === 0 ? 0 : life[i], retire: retire[i] === 0 ? 0 : retire[i], debt: debt[i] === 0 ? 0 : debt[i], assetsTotal, net, hasData: visible[i] });
+  }
+  return out;
 }

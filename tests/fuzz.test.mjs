@@ -88,6 +88,11 @@ test(`무작위 대조 ${N}건`, () => {
     for (const a of data.assets) { if (a.history === "now" && C.value(a, m) && !C.value(a, C.prevMonth(m))) seen.nowFirstMonth++; }
     for (const a of data.assets) { const v = C.value(a, m); if (v && v.carried) seen.carried++; if (a.initialLoan && v && C.repaidTenths(a.initialLoan, v.value) !== null) seen.repaid++; }
     assert.equal(C.verify(data, m), true, `verify main ${ctx}`);
+    // 여러 달 합계는 달마다 totals와 같아야 함
+    const mf = int(M0, M1), tt2 = int(mf - 2, M1);
+    const mt = C.monthlyTotals(data, ym(mf), ym(tt2));
+    assert.equal(mt.length, Math.max(0, tt2 - mf + 1));
+    for (const row of mt) { const { month, ...rest } = row; assert.deepEqual(rest, R.refTotals(data, month), `monthlyTotals ${month} ${ctx}`); }
     assert.equal(R.refVerify(data, m), true, `verify ref ${ctx}`);
 
     // 목표: 99.9% 경계를 일부러 만들기 (지금 순자산 바로 위 목표)
