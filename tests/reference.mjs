@@ -75,6 +75,22 @@ function validateAsset(asset) {
     const v = recs[key];
     if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new Error("bad record value at " + key + ": " + String(v));
   }
+  const h = asset.history;
+  if (h !== undefined && h !== "new" && h !== "now" && h !== "filled") throw new Error("bad history: " + String(h));
+  // 8-3 additions: filledMonths entries valid, not before startMonth, present in records
+  const fm = asset.filledMonths;
+  if (fm !== undefined) {
+    if (!Array.isArray(fm)) throw new Error("bad filledMonths");
+    const st = monthIndex(asset.startMonth);
+    for (const f of fm) {
+      if (!isMonthString(f)) throw new Error("bad filledMonths entry: " + String(f));
+      if (monthIndex(f) < st) throw new Error("filledMonths entry before startMonth: " + f);
+      if (!Object.prototype.hasOwnProperty.call(recs, f)) throw new Error("filledMonths entry not in records: " + f);
+    }
+  }
+}
+function historyOf(asset) {
+  return asset.history === undefined ? "new" : asset.history;
 }
 
 export function refValidateData(data) {
@@ -158,12 +174,31 @@ export function refTotals(data, month) {
   };
 }
 
-// ---- change -----------------------------------------------------------------
+// ---- per-asset movement (sections 4 and 8) ------------------------------------
+// sign of an asset in net: +1 life/retire, -1 debt when shown, 0 when debt hidden
+function signOf(data, asset) {
+  const g = groupOf(data, asset);
+  if (g === "life" || g === "retire") return 1n;
+  if (g === "debt") return data.settings && data.settings.showDebt ? -1n : 0n;
+  throw new Error("unreachable: bad group");
+}
+
 export function refChange(data, month) {
   const now = totalsBig(data, month).net;
-  const prev = totalsBig(data, prevMonth(month)).net;
+  const pm = prevMonth(month);
+  const prev = totalsBig(data, pm).net;
   if (now === null || prev === null) return null;
-  const diff = now - prev;
+  let diff = ZERO;
+  for (const a of data.assets) {
+    const sg = signOf(data, a);
+    if (sg === ZERO) continue;
+    const cur = valueBig(a, month);
+    const before = valueBig(a, pm);
+    const amt = cur === null ? ZERO : cur.value;
+    let base = before === null ? ZERO : before.value;
+    if (historyOf(a) === "now" && before === null && cur !== null) base = cur.value;
+    diff += sg * (amt - base);
+  }
   const pct = prev === ZERO ? null : roundTenthsBig(diff, bigAbs(prev));
   return { diff: Number(diff), pctTenths: pct === null ? null : Number(pct) };
 }
@@ -243,7 +278,9 @@ export function refRepaidTenths(initialLoan, remaining) {
   if (remaining === null || remaining === undefined) return null;
   const R = big(remaining);
   if (R > L) return null;
-  return Number(roundTenthsBig(L - R, L));
+  let r = roundTenthsBig(L - R, L);
+  if (R > ZERO && r >= 1000n) r = 999n;
+  return Number(r);
 }
 
 // ---- goal -------------------------------------------------------------------
@@ -253,14 +290,69 @@ export function refGoalTenths(data, month, target, kind, periodStartMonth) {
   if (T <= ZERO) return null;
   const now = totalsBig(data, month).net;
   if (now === null) return null;
-  if (kind === "net") return Number(roundTenthsBig(now, T));
+  const capped = (num) => {
+    let r = roundTenthsBig(num, T);
+    if (num < T && r >= 1000n) r = 999n;
+    return Number(r);
+  };
+  if (kind === "net") return capped(now);
   if (kind === "period") {
-    if (monthIndex(month) < monthIndex(periodStartMonth)) return null;
-    const base = totalsBig(data, prevMonth(periodStartMonth)).net;
-    if (base === null) return null;
-    return Number(roundTenthsBig(now - base, T));
+    const mi = monthIndex(month);
+    const si = monthIndex(periodStartMonth);
+    if (mi < si) return null;
+    const sp = prevMonth(periodStartMonth);
+    const baseNet = totalsBig(data, sp).net;
+    if (baseNet === null) return null;
+    let saved = ZERO;
+    for (const a of data.assets) {
+      const sg = signOf(data, a);
+      if (sg === ZERO) continue;
+      const cur = valueBig(a, month);
+      const before = valueBig(a, sp);
+      const amt = cur === null ? ZERO : cur.value;
+      let base = ZERO;
+      if (before !== null) base = before.value;
+      else if (historyOf(a) === "now") {
+        // first month k with s <= k <= m where the asset has a value: walk upward
+        for (let k = si; k <= mi; k += 1n) {
+          const v = valueBig(a, monthString(k));
+          if (v !== null) { base = v.value; break; }
+        }
+      }
+      saved += sg * (amt - base);
+    }
+    return capped(saved);
   }
   throw new Error("unknown goal kind: " + kind);
+}
+
+// ---- 8-1 appStartMonth ---------------------------------------------------------
+export function refAppStartMonth(data) {
+  refValidateData(data);
+  let best = null;
+  for (const a of data.assets) {
+    const g = groupOf(data, a);
+    if (g !== "life" && g !== "retire") continue; // debt not counted (8-1)
+    const st = monthIndex(a.startMonth);
+    for (const key of Object.keys(a.records)) {
+      const k = monthIndex(key);
+      if (k < st) continue;
+      if (best === null || k < best) best = k;
+    }
+  }
+  return best === null ? null : monthString(best);
+}
+
+// ---- 8-2 fillStart -------------------------------------------------------------
+export function refFillStart(appStart, openMonth, firstMonth) {
+  if (appStart === null || appStart === undefined) return null;
+  let k = monthIndex(appStart);
+  if (openMonth !== null && openMonth !== undefined) {
+    const o = monthIndex(openMonth);
+    if (o > k) k = o;
+  }
+  if (k >= monthIndex(firstMonth)) return null;
+  return monthString(k);
 }
 
 // ---- verify -----------------------------------------------------------------
@@ -287,4 +379,42 @@ export function refVerify(data, month) {
     if (bigAbs(x) > MAX) return false;
   }
   return true;
+}
+
+// ---- 8-3 applyFill -------------------------------------------------------------
+// Returns the same asset object when nothing changes; otherwise a new object.
+export function refApplyFill(asset, from, monthly) {
+  validateAsset(asset);
+  if (from === null || from === undefined) return asset;
+  const fromIdx = monthIndex(from);
+  const st = monthIndex(asset.startMonth);
+  // first amount month: earliest record month >= startMonth, found by walking upward
+  let lastKey = null;
+  for (const key of Object.keys(asset.records)) {
+    const k = monthIndex(key);
+    if (lastKey === null || k > lastKey) lastKey = k;
+  }
+  if (lastKey === null || lastKey < st) return asset;
+  let first = st;
+  while (!Object.prototype.hasOwnProperty.call(asset.records, monthString(first))) first += 1n;
+  const firstMonth = monthString(first);
+  const filled = refBackfill(from, firstMonth, asset.records[firstMonth], monthly);
+  if (filled === null) return asset;
+  const records = {};
+  for (const key of Object.keys(asset.records)) records[key] = asset.records[key];
+  const added = [];
+  for (let k = fromIdx; k < first; k += 1n) {
+    const key = monthString(k);
+    if (!Object.prototype.hasOwnProperty.call(filled, key)) continue;
+    if (Object.prototype.hasOwnProperty.call(records, key)) continue;
+    records[key] = filled[key];
+    added.push(key);
+  }
+  const out = {};
+  for (const key of Object.keys(asset)) out[key] = asset[key];
+  out.records = records;
+  out.filledMonths = added;
+  out.history = "filled";
+  out.startMonth = fromIdx < st ? from : asset.startMonth;
+  return out;
 }

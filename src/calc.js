@@ -1,4 +1,4 @@
-// Boaz 계산 (ver 0.01)
+// Boaz 계산 (ver 0.02)
 // 기준: docs/calc-spec.md. 금액은 모두 원 단위 정수. 부동소수점 계산을 쓰지 않는다.
 
 export const AMOUNT_LIMIT = 1_000_000_000_000; // 1조 원 (이 값 이상은 막음)
@@ -86,6 +86,16 @@ export function validateData(data) {
   }
   for (const a of data.assets) {
     if (!ids.has(a.kindId)) throw new Error(`종류 없음: ${a.kindId}`);
+    const h = a.history === undefined ? "new" : a.history;
+    if (h !== "new" && h !== "now" && h !== "filled") throw new Error(`잘못된 처음 기록 방식: ${a.history}`);
+    if (a.filledMonths !== undefined) {
+      if (!Array.isArray(a.filledMonths)) throw new Error("filledMonths 모양이 틀림");
+      const st = monthIndex(a.startMonth);
+      for (const fm of a.filledMonths) {
+        if (monthIndex(fm) < st) throw new Error(`채운 달이 시작 달보다 앞: ${fm}`);
+        if (!a.records || !(fm in a.records)) throw new Error(`채운 달에 기록 없음: ${fm}`);
+      }
+    }
     monthIndex(a.startMonth);
     for (const [k, v] of Object.entries(a.records || {})) {
       monthIndex(k);
@@ -125,11 +135,31 @@ export function totals(data, ym) {
 
 // ---------- 저번 달 대비 ----------
 
+// 자산 하나가 net에 더해지는 부호: 생활·노후 +1, 보이는 부채 −1, 숨긴 부채 0
+function signOf(data, asset) {
+  const g = groupOf(data, asset);
+  if (g === "debt") return data.settings && data.settings.showDebt ? -1 : 0;
+  return 1;
+}
+
+const historyOf = (asset) => (asset.history === undefined ? "new" : asset.history);
+
 export function change(data, ym) {
-  const now = totals(data, ym);
-  const before = totals(data, prevMonth(ym));
+  const now = totals(data, ym); // 데이터 검사 포함
+  const pm = prevMonth(ym);
+  const before = totals(data, pm);
   if (!now.hasData || !before.hasData) return null;
-  const diff = assertSafe(now.net - before.net, "diff");
+  let diff = 0;
+  for (const a of data.assets) {
+    const sign = signOf(data, a);
+    if (sign === 0) continue;
+    const cur = value(a, ym);
+    const prev = value(a, pm);
+    const curV = cur === null ? 0 : cur.value;
+    let base = prev === null ? 0 : prev.value;
+    if (historyOf(a) === "now" && prev === null && cur !== null) base = curV; // 처음 적은 달은 변화로 안 봄
+    diff = assertSafe(diff + sign * (curV - base), "diff");
+  }
   const pctTenths = before.net === 0 ? null : roundTenths(diff, Math.abs(before.net));
   return { diff, pctTenths };
 }
@@ -182,23 +212,95 @@ export function repaidTenths(initialLoan, remaining) {
   if (remaining === null || remaining === undefined) return null;
   assertSafe(remaining, "remaining");
   if (remaining > initialLoan) return null;
-  return roundTenths(initialLoan - remaining, initialLoan);
+  const r = roundTenths(initialLoan - remaining, initialLoan);
+  return remaining > 0 && r >= 1000 ? 999 : r; // 다 갚기 전에는 99.9%까지만
 }
 
 // ---------- 저축 목표 ----------
 
+function capBelowTarget(numerator, target, r) {
+  return numerator < target && r >= 1000 ? 999 : r; // 목표에 닿기 전에는 99.9%까지만
+}
+
 export function goalTenths(data, ym, target, kind, periodStartMonth) {
+  validateData(data);
   if (!(target > 0)) return null;
+  assertSafe(target, "target");
   const now = totals(data, ym);
   if (!now.hasData) return null;
-  if (kind === "net") return roundTenths(now.net, target);
+  if (kind === "net") return capBelowTarget(now.net, target, roundTenths(now.net, target));
   if (kind === "period") {
-    if (monthIndex(ym) < monthIndex(periodStartMonth)) return null; // 기간 시작 전
-    const base = totals(data, prevMonth(periodStartMonth));
-    if (!base.hasData) return null;
-    return roundTenths(assertSafe(now.net - base.net, "goal"), target);
+    const m = monthIndex(ym);
+    const s = monthIndex(periodStartMonth);
+    if (m < s) return null; // 기간 시작 전
+    const baseMonth = monthString(s - 1);
+    if (!totals(data, baseMonth).hasData) return null;
+    let saved = 0;
+    for (const a of data.assets) {
+      const sign = signOf(data, a);
+      if (sign === 0) continue;
+      const cur = value(a, ym);
+      const curV = cur === null ? 0 : cur.value;
+      const b = value(a, baseMonth);
+      let base = b === null ? 0 : b.value;
+      if (b === null && historyOf(a) === "now") {
+        base = 0;
+        for (let k = s; k <= m; k++) {
+          const v = value(a, monthString(k));
+          if (v !== null) { base = v.value; break; }
+        }
+      }
+      saved = assertSafe(saved + sign * (curV - base), "saved");
+    }
+    return capBelowTarget(saved, target, roundTenths(saved, target));
   }
   throw new Error(`잘못된 목표 종류: ${kind}`);
+}
+
+// ---------- 앱 기록을 시작한 달 ----------
+
+export function appStartMonth(data) {
+  validateData(data);
+  let best = null;
+  for (const a of data.assets) {
+    if (groupOf(data, a) === "debt") continue; // 부채는 세지 않음 (명세 8-1)
+    const start = monthIndex(a.startMonth);
+    for (const k of Object.keys(a.records || {})) {
+      const r = monthIndex(k);
+      if (r >= start && (best === null || r < best)) best = r;
+    }
+  }
+  return best === null ? null : monthString(best);
+}
+
+export function applyFill(asset, from, monthly) {
+  if (from === null || from === undefined) return asset;
+  const start = monthIndex(asset.startMonth);
+  let first = null;
+  for (const k of Object.keys(asset.records || {})) {
+    const r = monthIndex(k);
+    if (r >= start && (first === null || r < first)) first = r;
+  }
+  if (first === null) return asset;
+  const firstYm = monthString(first);
+  const filled = backfill(from, firstYm, asset.records[firstYm], monthly);
+  if (filled === null) return asset;
+  const records = { ...asset.records };
+  const filledMonths = [];
+  for (const k of Object.keys(filled).sort()) {
+    if (k in records) continue; // 이미 적은 달은 덮어쓰지 않음
+    records[k] = filled[k];
+    filledMonths.push(k);
+  }
+  const newStart = Math.min(start, monthIndex(from));
+  return { ...asset, records, filledMonths, history: "filled", startMonth: monthString(newStart) };
+}
+
+export function fillStart(appStart, openMonth, firstMonth) {
+  if (appStart === null || appStart === undefined) return null;
+  let s = monthIndex(appStart);
+  if (openMonth !== null && openMonth !== undefined) s = Math.max(s, monthIndex(openMonth));
+  return s < monthIndex(firstMonth) ? monthString(s) : null;
 }
 
 // ---------- 앱 안 검산 ----------

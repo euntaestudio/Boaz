@@ -53,6 +53,7 @@ function genData() {
     assets.push({
       id: `a${i}`, kindId: kind.id, name: `a${i}`, startMonth: ym(start), allowNegative,
       initialLoan: isDebt && rnd() < 0.7 ? (rnd() < 0.1 ? 0 : amount(false)) : null, records,
+      ...(rnd() < 0.2 ? {} : { history: pick(["new", "now", "now", "filled"]) }),
     });
   }
   return { settings: { showDebt: rnd() < 0.5 }, kinds, assets };
@@ -60,7 +61,7 @@ function genData() {
 
 test(`무작위 대조 ${N}건`, () => {
   let checks = 0;
-  const seen = { carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0 };
+  const seen = { carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0 };
   for (let i = 0; i < N; i++) {
     const data = genData();
     const m = ym(int(M0 + 1, M1));
@@ -75,18 +76,25 @@ test(`무작위 대조 ${N}건`, () => {
       checks += 3;
     }
     assert.deepEqual(C.totals(data, m), R.refTotals(data, m), `totals ${ctx}`);
+    assert.equal(C.appStartMonth(data), R.refAppStartMonth(data), `appStart ${ctx}`);
+    const om = rnd() < 0.3 ? null : ym(int(M0, M1));
+    assert.equal(C.fillStart(C.appStartMonth(data), om, m), R.refFillStart(R.refAppStartMonth(data), om, m), `fillStart ${om} ${ctx}`);
     assert.deepEqual(C.change(data, m), R.refChange(data, m), `change ${ctx}`);
     const ch = C.change(data, m), tt = C.totals(data, m);
     if (ch && ch.pctTenths !== null) seen.changePct++;
     if (ch && ch.pctTenths === null) seen.changeNoPct++;
     if (tt.net !== null && tt.net < 0) seen.negNet++;
     if (!data.settings.showDebt && tt.debt > 0) seen.debtHidden++;
+    for (const a of data.assets) { if (a.history === "now" && C.value(a, m) && !C.value(a, C.prevMonth(m))) seen.nowFirstMonth++; }
     for (const a of data.assets) { const v = C.value(a, m); if (v && v.carried) seen.carried++; if (a.initialLoan && v && C.repaidTenths(a.initialLoan, v.value) !== null) seen.repaid++; }
     assert.equal(C.verify(data, m), true, `verify main ${ctx}`);
     assert.equal(R.refVerify(data, m), true, `verify ref ${ctx}`);
 
-    const target = pick([0, -1, 1, 12_000_000, amount(false)]);
+    // 목표: 99.9% 경계를 일부러 만들기 (지금 순자산 바로 위 목표)
+    const nn = C.totals(data, m).net;
+    const target = pick([0, -1, 1, 12_000_000, amount(false), nn !== null && nn > 0 ? nn + int(1, 3) : 5, nn !== null && nn > 0 ? nn : 5]);
     const ps = ym(int(M0 + 1, M1));
+    if (C.goalTenths(data, m, target, "net") === 999) seen.cap999++;
     assert.equal(C.goalTenths(data, m, target, "net"), R.refGoalTenths(data, m, target, "net"), `goal net ${ctx}`);
     if (C.goalTenths(data, m, target, "period", ps) !== null) seen.goalPeriod++;
     assert.equal(C.goalTenths(data, m, target, "period", ps), R.refGoalTenths(data, m, target, "period", ps), `goal period ${ps} ${ctx}`);
@@ -135,6 +143,7 @@ test("깨진 데이터는 계산을 멈춤", () => {
     { kinds: [ok], assets: [{ ...good, records: { "2026-1": 5 } }] },
     { kinds: [ok], assets: [{ ...good, startMonth: "2026-13" }] },
     { kinds: [ok], assets: [{ ...good, records: { "2026-01": 1.5 } }] },
+    { kinds: [ok], assets: [{ ...good, history: "later" }] },
   ];
   for (const b of broken) {
     const data = { settings: { showDebt: false }, ...b };
@@ -161,4 +170,60 @@ test("입력 칸 글자 대조", () => {
     assert.equal(C.parseAmountText(s), exp, `parse "${s}"`);
   }
   console.log(`입력 글자 ${checks}번 · 다른 값 0`);
+});
+
+// 실제 흐름 따라 하기: 자산을 하나 더 넣고 채우기 → 두 코드 비교 + 성질 검사
+// 성질 1: 채운 뒤에도 앱 시작 달은 그대로
+// 성질 2: 채운 자산의 채운 달은 모두 시작 달 이후이고, 데이터 검사를 통과
+// 성질 3: change(k).diff를 s..m 동안 더한 값 = 기간 목표의 모은 금액 (target 1로 확인하지 않고 직접 합 비교)
+test(`흐름·성질 검사 ${Math.floor(N / 10)}건`, () => {
+  let checks = 0;
+  for (let i = 0; i < Math.floor(N / 10); i++) {
+    const data = genData();
+    const before = C.appStartMonth(data);
+    const first = int(M0 + 1, M1);
+    const kind = data.kinds.find((k) => k.group !== "debt");
+    if (!kind) continue;
+    const raw = { id: "new", kindId: kind.id, name: "new", startMonth: ym(first), allowNegative: false, initialLoan: null, records: { [ym(first)]: amount(false) } };
+    const om = rnd() < 0.4 ? null : ym(int(M0, M1));
+    const from = C.fillStart(before, om, ym(first));
+    assert.equal(from, R.refFillStart(R.refAppStartMonth(data), om, ym(first)));
+    const monthly = pick([0, 100_000, int(1, 3_000_000)]);
+    const filled = C.applyFill(raw, from, monthly);
+    assert.deepEqual(filled, R.refApplyFill(raw, from, monthly), `applyFill ${from} ${JSON.stringify(raw)}`);
+    assert.equal(raw.history, undefined); // 원래 객체 그대로
+    const choice = from === null ? raw : pick([filled, { ...raw, history: "now" }]);
+    data.assets.push(choice);
+    const added = choice.history === "filled" ? from : ym(first);
+    const expStart = before === null || added < before ? added : before;
+    assert.equal(C.appStartMonth(data), expStart, `appStart after add`);
+    if (choice.history === "filled") assert.equal(C.appStartMonth(data), before); // 채워도 앱 시작 달은 그대로
+    for (const fm of choice.filledMonths || []) assert.ok(fm >= choice.startMonth);
+    assert.equal(C.verify(data, ym(first)), true);
+
+    // 성질 3: 차이의 합 = 모은 금액
+    const s = int(M0 + 1, M1 - 1), m = int(s, M1);
+    const base = C.totals(data, ym(s - 1));
+    if (base.hasData) {
+      let sum = 0, ok = true;
+      for (let k = s; k <= m; k++) {
+        const c = C.change(data, ym(k));
+        if (c === null) { ok = false; break; }
+        sum += c.diff;
+      }
+      if (ok) {
+        const saved = C.goalTenths(data, ym(m), 1_000_000_000, "period", ym(s)); // 10억 기준 비율
+        const fromSum = C.roundTenths(sum, 1_000_000_000);
+        const capped = sum < 1_000_000_000 && fromSum >= 1000 ? 999 : fromSum;
+        assert.equal(saved, capped, `차이 합 ${sum} s=${ym(s)} m=${ym(m)}`);
+        checks++;
+      }
+    }
+    for (const mm of [ym(first), ym(int(M0 + 1, M1))]) {
+      assert.deepEqual(C.change(data, mm), R.refChange(data, mm));
+      assert.deepEqual(C.totals(data, mm), R.refTotals(data, mm));
+    }
+    checks += 5;
+  }
+  console.log(`흐름·성질 ${checks}번 · 어긋남 0`);
 });

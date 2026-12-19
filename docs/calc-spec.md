@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.01)
+# Boaz 계산 명세 (ver 0.02)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -14,12 +14,16 @@ data = {
     startMonth: "YYYY-MM",                    // 시작 달
     allowNegative: boolean,                   // 0원 아래를 허락한 자산 (사용자가 팝업에서 고른 경우만 true)
     initialLoan: integer | null,              // 부채만: 처음 빌린 금액 (없으면 null)
+    history: "new" | "now" | "filled",        // 처음 기록 방식 (없으면 "new")
+                                              //   new: 새 자산 · now: 이번 달부터 기록(이전부터 있던 자산) · filled: 이전 달을 채움
+    filledMonths: [ "YYYY-MM", ... ],         // filled일 때 앱이 채운 달 (계산에는 쓰지 않음, 되돌릴 때 앱이 씀)
     records: { "YYYY-MM": integer, ... }      // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
   } ]
 }
 ```
 
 - 달은 "YYYY-MM" 문자열이다. 계산할 때는 달 번호 = 연도 × 12 + (월 − 1)로 바꿔 비교한다.
+- history가 없으면 "new"로 본다. "new" · "now" · "filled" 말고 다른 값이면 데이터 검사에서 오류.
 - 데이터 검사: 아래 중 하나라도 있으면 데이터가 깨진 것이므로 어느 달을 계산하든 멈추고 오류를 낸다 (조용히 빼지 않음). 앱은 저장할 때 이런 값이 들어가지 않게 막는다.
   - 종류 id가 겹침, group이 셋 중 하나가 아님, 자산의 kindId에 맞는 종류가 없음
   - startMonth나 기록의 달이 "YYYY-MM" 모양이 아님
@@ -47,7 +51,10 @@ data = {
 ## 4. 저번 달 대비 변화: change(data, m)
 
 - 이번 달(m) 또는 저번 달(m − 1)이 기록 없음이면: 변화 없음 (null, 화면에 변화 줄을 보여 주지 않음).
-- diff = net(m) − net(m − 1)
+- diff는 자산마다 '기준 금액'과의 차이를 더한 값이다. 보이는 묶음의 자산만 더하고, 부채는 빼는 쪽(−)으로 더한다. 그 달 금액이 없는 자산은 0으로 본다.
+  - 기준 금액 = 그 자산의 m − 1 금액. m − 1 금액이 없으면 0.
+  - 다만 history가 "now"이고 m − 1 금액이 없고 m 금액이 있으면, 기준 금액 = m 금액 (처음 적은 달의 금액은 변화로 보지 않음).
+  - 그래서 "now" 자산이 없으면 diff = net(m) − net(m − 1)과 같다.
 - 변화율: 저번 달 순자산이 0이면 null (금액만 보여 줌). 아니면 diff ÷ |저번 달 순자산| × 100을 소수 첫째 자리에서 반올림한다.
   - 반올림은 0에서 먼 쪽으로 (half away from zero): 0.05 → 0.1, −5.55… → −5.6, −0.05 → −0.1.
   - 결과는 "10분의 1 퍼센트" 정수로 돌려준다 (7.1% → 71). 부동소수점을 쓰지 않고 정수 나눗셈과 나머지로 정확히 계산한다.
@@ -74,14 +81,43 @@ data = {
 - remaining(그 달 남은 금액)이 없으면 null
 - remaining > initialLoan 이면 null (갚은 비율이 음수라 막대를 보여 주지 않음)
 - 아니면 (initialLoan − remaining) ÷ initialLoan × 100을 4번과 같은 방식으로 반올림한 10분의 1 퍼센트 정수
+- 다만 remaining > 0 인데 반올림 결과가 1000(100.0%) 이상이면 999 (다 갚기 전에는 99.9%까지만, Tae 2026.12.20 일)
 
 ## 8. 저축 목표 달성률: goalTenths(...)
 
 - target이 0 이하면 null
 - ① 순자산 목표: net(m) ÷ target × 100
-- ② 기간 안에 모으기 (기간 시작 달 s): (net(m) − net(s − 1)) ÷ target × 100. m이 s보다 앞이거나 net(s − 1)이 기록 없음이면 null
+- ② 기간 안에 모으기 (기간 시작 달 s): 모은 금액 ÷ target × 100. m이 s보다 앞이거나 net(s − 1)이 기록 없음이면 null
+  - 모은 금액은 4번 diff와 같은 방식으로, 자산마다 m 금액 − 기준 금액을 더한다 (보이는 묶음만, 부채는 −).
+  - 기준 금액 = s − 1 금액. 없으면 0. 다만 history가 "now"이고 s − 1 금액이 없으면, 기준 금액 = 그 자산이 처음 금액을 가진 달(s ≤ 그 달 ≤ m)의 금액. 그런 달이 없으면 0.
 - net(m)이 기록 없음이면 null
 - 반올림은 4번과 같다. 100%를 넘거나 음수여도 계산값 그대로 돌려준다 (막대를 자르는 건 화면이 한다)
+- 다만 계산에 쓴 분자(① net(m), ② 모은 금액)가 target보다 작은데 반올림 결과가 1000 이상이면 999 (목표에 닿기 전에는 99.9%까지만)
+
+## 8-1. 앱 기록을 시작한 달: appStartMonth(data)
+
+- 생활·노후 자산 중 그 달 금액이 있는(2번 기준) 가장 이른 달. 부채는 세지 않는다 (숨긴 부채만 있던 달까지 채우면 순자산이 그 자산 하나뿐인 달이 생겨 가짜 변화가 생김). 없으면 null.
+- 각 자산의 '첫 금액 달' = startMonth 이상인 기록 달 중 가장 이른 달. 그중 가장 이른 달이 답이다.
+
+## 8-2. 이전 달 채우기 범위: fillStart(appStart, openMonth, firstMonth)
+
+- 질문 A의 '○월부터 채워 주세요'가 채우기 시작하는 달. appStart는 새 자산을 저장하기 전의 데이터로 계산한다.
+- appStart(앱 기록을 시작한 달)와 openMonth(개설일이 있는 달, 없으면 null) 중 늦은 달. appStart가 null이면 null.
+- 그 달이 firstMonth(처음 적은 달)보다 앞이 아니면 null (채울 달이 없음).
+- 이 달부터 firstMonth 직전까지를 6번 backfill로 채운다. monthly는 월 납입액이 있으면 그 값, 없으면 0.
+
+## 8-3. 채운 자산 만들기: applyFill(asset, from, monthly)
+
+- from = 8-2 fillStart 결과 (null이면 아무것도 바꾸지 않고 asset을 그대로 돌려준다).
+- firstMonth = 그 자산의 첫 금액 달, firstValue = 그 달 금액. 첫 금액 달이 없으면 그대로 돌려준다.
+- 새 자산 = 원래 자산에 다음을 바꾼 복사본 (원래 객체는 바꾸지 않는다):
+  - records: backfill(from, firstMonth, firstValue, monthly)의 달을 더한다. 이미 기록이 있는 달은 덮어쓰지 않는다.
+  - filledMonths: 실제로 더한 달 (오름차순)
+  - history: "filled"
+  - startMonth: from과 원래 startMonth 중 이른 달 (채운 달이 시작 달 앞이라 무시되는 일이 없게)
+- backfill이 null이면 (금액이 음수이거나 정수가 아니면) 그대로 돌려준다.
+- 앱은 applyFill을 자산 추가 때(기록이 첫 금액 달 하나뿐일 때)에만 쓴다. 그래서 채우는 범위에 원래 기록이 있는 경우는 생기지 않는다.
+- 데이터 검사(1번)에 더함: filledMonths의 달은 모두 "YYYY-MM" 모양이고 startMonth보다 앞이면 안 되며, records에 있어야 한다.
 
 ## 9. 앱 안 검산: verify(data, m)
 

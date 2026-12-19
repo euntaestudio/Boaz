@@ -172,3 +172,97 @@ test("반올림은 0에서 먼 쪽", () => {
   assert.equal(roundTenths(-4, 10000), 0);
   assert.equal(Object.is(roundTenths(-4, 10000), -0), false);
 });
+
+// ---- 2026.12.20 일 정한 규칙 ----
+import { appStartMonth, fillStart, applyFill } from "../src/calc.js";
+
+test("다 갚기 전·목표에 닿기 전에는 99.9%까지만", () => {
+  assert.equal(repaidTenths(100000000, 40000), 999); // 4만 원 남음
+  assert.equal(repaidTenths(100000000, 0), 1000); // 다 갚음
+  const data = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 11999000 } })]);
+  assert.equal(goalTenths(data, "2026-12", 12000000, "net"), 999);
+  data.assets[0].records["2026-12"] = 12000000;
+  assert.equal(goalTenths(data, "2026-12", 12000000, "net"), 1000);
+});
+
+test("이번 달부터 기록한 자산은 처음 달 변화에서 빠짐", () => {
+  const data = base([
+    asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-10", records: { "2026-10": 5000000, "2026-11": 5000000, "2026-12": 5300000 } }),
+    asset({ id: "c", kindId: "k-life", name: "청약", startMonth: "2026-12", history: "now", records: { "2026-12": 10000000 } }),
+  ]);
+  assert.deepEqual(change(data, "2026-12"), { diff: 300000, pctTenths: 60 }); // 청약 1,000만은 빠지고 통장 +30만만
+  assert.equal(totals(data, "2026-12").net, 15300000); // 순자산에는 들어감
+  data.assets[1].records["2027-01"] = 10100000;
+  data.assets[0].records["2027-01"] = 5300000;
+  assert.equal(change(data, "2027-01").diff, 100000); // 다음 달부터는 청약 변화도 포함
+});
+
+test("새로 만든 적금은 옮긴 통장과 상쇄", () => {
+  const data = base([
+    asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-11", records: { "2026-11": 5000000, "2026-12": 3000000 } }),
+    asset({ id: "s", kindId: "k-life", name: "적금", startMonth: "2026-12", history: "new", records: { "2026-12": 2000000 } }),
+  ]);
+  assert.equal(change(data, "2026-12").diff, 0);
+});
+
+test("기간 목표: 기간 중 '이번 달부터 기록'한 자산은 처음 금액을 기준으로", () => {
+  const data = base([
+    asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 5000000, "2027-03": 6000000 } }),
+    asset({ id: "c", kindId: "k-life", name: "청약", startMonth: "2027-02", history: "now", records: { "2027-02": 10000000, "2027-03": 10100000 } }),
+  ]);
+  // 기간 2027-01 시작: 통장 +100만, 청약은 2월 1,000만 기준 +10만 → 110만 / 1,200만 = 9.2%
+  assert.equal(goalTenths(data, "2027-03", 12000000, "period", "2027-01"), 92);
+});
+
+test("앱 기록을 시작한 달과 채우기 시작 달", () => {
+  const data = base([
+    asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-10", records: { "2026-09": 1, "2026-10": 5000000 } }),
+    asset({ id: "d", kindId: "k-debt", name: "대출", startMonth: "2026-08", records: { "2026-08": 100 } }),
+  ]);
+  assert.equal(appStartMonth(data), "2026-10"); // 부채는 안 셈, 시작 달 앞 기록(2026-09)도 안 셈
+  assert.equal(appStartMonth(base([])), null);
+  assert.equal(fillStart("2026-10", "2026-01", "2026-12"), "2026-10"); // 앱 시작이 더 늦음
+  assert.equal(fillStart("2026-10", "2026-11", "2026-12"), "2026-11"); // 개설일이 더 늦음
+  assert.equal(fillStart("2026-10", null, "2026-12"), "2026-10");
+  assert.equal(fillStart("2026-12", null, "2026-12"), null); // 채울 달 없음
+  assert.equal(fillStart(null, "2026-01", "2026-12"), null);
+  assert.deepEqual(backfill(fillStart("2026-10", "2026-01", "2026-12"), "2026-12", 10000000, 100000), { "2026-10": 9800000, "2026-11": 9900000 });
+});
+
+test("잘못된 처음 기록 방식은 데이터 오류", () => {
+  const data = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", history: "later", records: { "2026-12": 1 } })]);
+  assert.throws(() => totals(data, "2026-12"));
+});
+
+test("채운 자산: 시작 달을 채운 달까지 당겨서 채운 기록이 무시되지 않음", () => {
+  const tong = asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-06", records: { "2026-06": 30000000 } });
+  const sav0 = asset({ id: "s", kindId: "k-life", name: "적금", startMonth: "2026-12", records: { "2026-12": 10000000 } });
+  const data0 = base([tong]);
+  const from = fillStart(appStartMonth(data0), null, "2026-12");
+  assert.equal(from, "2026-06");
+  const sav = applyFill(sav0, from, 100000);
+  assert.equal(sav.startMonth, "2026-06");
+  assert.equal(sav.history, "filled");
+  assert.deepEqual(sav.filledMonths, ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]);
+  assert.equal(sav.records["2026-06"], 9400000);
+  assert.equal(sav0.startMonth, "2026-12"); // 원래 객체는 그대로
+  const data = base([tong, sav]);
+  assert.equal(totals(data, "2026-08").net, 39600000);
+  assert.equal(change(data, "2026-12").diff, 100000); // 가짜 +1,000만 없음
+  assert.equal(verify(data, "2026-12"), true);
+});
+
+test("숨긴 부채만 있던 달까지는 채우지 않음", () => {
+  const data0 = { settings: { showDebt: false }, kinds: KINDS, assets: [
+    asset({ id: "d", kindId: "k-debt", name: "대출", startMonth: "2026-01", records: { "2026-01": 50000000 } }),
+    asset({ id: "t", kindId: "k-life", name: "통장", startMonth: "2026-06", records: { "2026-06": 30000000 } }),
+  ] };
+  assert.equal(fillStart(appStartMonth(data0), null, "2026-12"), "2026-06");
+});
+
+test("채운 달이 시작 달 앞이거나 기록에 없으면 데이터 오류", () => {
+  const bad1 = base([asset({ id: "x", kindId: "k-life", name: "x", startMonth: "2026-12", history: "filled", filledMonths: ["2026-11"], records: { "2026-11": 1, "2026-12": 1 } })]);
+  assert.throws(() => totals(bad1, "2026-12"));
+  const bad2 = base([asset({ id: "x", kindId: "k-life", name: "x", startMonth: "2026-10", history: "filled", filledMonths: ["2026-11"], records: { "2026-12": 1 } })]);
+  assert.throws(() => totals(bad2, "2026-12"));
+});
