@@ -7,11 +7,11 @@ export const MAX_BACKUP_CHARS = 5_000_000; // 약 5MB 넘는 글자는 읽지 �
 const APP = "Boaz";
 const GROUP_LABEL = { life: "생활", retire: "노후", debt: "부채" };
 
-// ---------- 파일 이름 (기기의 현지 시각) ----------
+// ---------- 파일 이름 (기기의 현지 날짜, Weighly와 같은 방식) ----------
 
 const p2 = (n) => String(n).padStart(2, "0");
 function stamp(date) {
-  return `${date.getFullYear()}.${p2(date.getMonth() + 1)}.${p2(date.getDate())}_${p2(date.getHours())}${p2(date.getMinutes())}`;
+  return `${date.getFullYear()}.${p2(date.getMonth() + 1)}.${p2(date.getDate())}`;
 }
 export const backupFileName = (date) => `Boaz_backup_${stamp(date)}.json`;
 export const csvFileName = (date) => `Boaz_${stamp(date)}.csv`;

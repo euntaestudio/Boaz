@@ -121,8 +121,8 @@ test(`엑셀(csv) 합계 검산 ${N}건`, () => {
 
 test("파일 이름", () => {
   const d = new Date(2026, 11, 20, 23, 59);
-  assert.equal(backupFileName(d), "Boaz_backup_2026.12.20_2359.json");
-  assert.equal(csvFileName(d), "Boaz_2026.12.20_2359.csv");
+  assert.equal(backupFileName(d), "Boaz_backup_2026.12.20.json");
+  assert.equal(csvFileName(d), "Boaz_2026.12.20.csv");
 });
 
 test("숫자 합계는 같아도 고친 파일은 지문으로 거절", () => {
