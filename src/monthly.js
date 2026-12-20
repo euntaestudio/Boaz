@@ -14,7 +14,7 @@ function visibleAssets(state, month) {
   const m = monthIndex(month);
   const showDebt = !!state.settings?.showDebt;
   const kindById = new Map(state.kinds.map((k) => [k.id, k]));
-  return state.assets.filter((a) => monthIndex(a.startMonth) <= m && (showDebt || kindById.get(a.kindId).group !== "debt"));
+  return state.assets.filter((a) => monthIndex(a.startMonth) <= m && !(a.closedMonth && m >= monthIndex(a.closedMonth)) && (showDebt || kindById.get(a.kindId).group !== "debt"));
 }
 
 // 화면 줄 만들기: 묶음 > 종류 > 자산

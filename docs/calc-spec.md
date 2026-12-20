@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.03)
+# Boaz 계산 명세 (ver 0.04)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -17,7 +17,8 @@ data = {
     history: "new" | "now" | "filled",        // 처음 기록 방식 (없으면 "new")
                                               //   new: 새 자산 · now: 이번 달부터 기록(이전부터 있던 자산) · filled: 이전 달을 채움
     filledMonths: [ "YYYY-MM", ... ],         // filled일 때 앱이 채운 달 (계산에는 쓰지 않음, 되돌릴 때 앱이 씀)
-    records: { "YYYY-MM": integer, ... }      // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
+    records: { "YYYY-MM": integer, ... },     // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
+    closedMonth: "YYYY-MM" | null             // 정리한 달: 이 달부터 그 자산을 갖고 있지 않음 (만기·해지). 없으면 정리 안 함
   } ]
 }
 ```
@@ -31,12 +32,15 @@ data = {
   - 기록 금액이 5번 checkAmount를 통과하지 못함 (1조 이상, 부채인데 음수, allowNegative가 true가 아닌데 음수)
   - 자산 id가 겹침, 자산 이름이나 종류 이름이 글자(string)가 아님
   - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
+  - closedMonth가 있는데 "YYYY-MM" 모양이 아니거나 범위 밖이거나, startMonth보다 늦지 않음 (closedMonth ≤ startMonth)
+- closedMonth 이후(closedMonth 포함)의 기록은 지우지 않고 남겨 두되 계산에는 쓰지 않는다. 정리 취소(closedMonth를 없앰)하면 다시 쓴다.
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
 
 ## 2. 한 자산의 그 달 금액: value(asset, m)
 
 1. m이 startMonth보다 앞이면: 없음 (합계에 넣지 않음).
-2. startMonth ≤ r ≤ m 인 기록 달 r 중 가장 늦은 달을 찾는다.
+   closedMonth가 있고 m이 closedMonth와 같거나 늦으면: 없음 (정리한 달부터는 합계에 넣지 않음).
+2. startMonth ≤ r ≤ m 인 기록 달 r 중 가장 늦은 달을 찾는다 (1번에서 걸러졌으니 r은 closedMonth보다 앞).
    - 없으면: 없음 (합계에 넣지 않음). startMonth보다 앞에 적힌 기록은 쓰지 않는다.
    - r = m 이면: 그 기록 금액, 적은 달 (carried = false).
    - r < m 이면: 그 기록 금액을 이어 씀 (carried = true, 화면에 '-').
@@ -52,6 +56,8 @@ data = {
 - hasData가 false면 그 달의 순자산은 "기록 없음"이다 (net = null).
 
 ## 4. 저번 달 대비 변화: change(data, m)
+
+- 정리한 자산은 정리한 달(closedMonth)에 금액이 없으니 0으로 보고, 저번 달 금액만큼 줄어든 것으로 센다. 받은 금액을 통장에 더하면 그 통장이 늘어서 순자산 변화는 0이 된다 (이체와 같음).
 
 - 이번 달(m) 또는 저번 달(m − 1)이 기록 없음이면: 변화 없음 (null, 화면에 변화 줄을 보여 주지 않음).
 - diff는 자산마다 '기준 금액'과의 차이를 더한 값이다. 보이는 묶음의 자산만 더하고, 부채는 빼는 쪽(−)으로 더한다. 그 달 금액이 없는 자산은 0으로 본다.
@@ -100,7 +106,7 @@ data = {
 ## 8-1. 앱 기록을 시작한 달: appStartMonth(data)
 
 - 생활·노후 자산 중 그 달 금액이 있는(2번 기준) 가장 이른 달. 부채는 세지 않는다 (숨긴 부채만 있던 달까지 채우면 순자산이 그 자산 하나뿐인 달이 생겨 가짜 변화가 생김). 없으면 null.
-- 각 자산의 '첫 금액 달' = startMonth 이상인 기록 달 중 가장 이른 달. 그중 가장 이른 달이 답이다.
+- 각 자산의 '첫 금액 달' = startMonth 이상이고 closedMonth보다 앞인 기록 달 중 가장 이른 달. 그중 가장 이른 달이 답이다.
 
 ## 8-2. 이전 달 채우기 범위: fillStart(appStart, openMonth, firstMonth)
 

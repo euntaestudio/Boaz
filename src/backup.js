@@ -2,7 +2,7 @@
 // 기준: docs/backup-spec.md
 import { validateData, monthlyTotals, value, monthIndex, monthString } from "./calc.js";
 
-export const BACKUP_FORMAT = 1;
+export const BACKUP_FORMAT = 2; // 2: 정리(closedMonth) 추가. 1로 만든 파일도 그대로 읽음
 export const MAX_BACKUP_CHARS = 5_000_000; // 약 5MB 넘는 글자는 읽지 않음
 const APP = "Boaz";
 const GROUP_LABEL = { life: "생활", retire: "노후", debt: "부채" };
@@ -48,9 +48,10 @@ export function recordRange(state, visibleOnly = false) {
   for (const a of state.assets) {
     if (visibleOnly && !showDebt && groupOf.get(a.kindId) === "debt") continue;
     const st = monthIndex(a.startMonth);
+    const end = a.closedMonth ? monthIndex(a.closedMonth) : Infinity; // 정리한 달부터의 기록은 계산에 안 씀
     for (const k of Object.keys(a.records || {})) {
       const r = monthIndex(k);
-      if (r < st) continue;
+      if (r < st || r >= end) continue;
       if (lo === null || r < lo) lo = r;
       if (hi === null || r > hi) hi = r;
     }

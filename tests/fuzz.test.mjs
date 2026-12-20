@@ -54,6 +54,7 @@ function genData() {
       id: `a${i}`, kindId: kind.id, name: `a${i}`, startMonth: ym(start), allowNegative,
       initialLoan: isDebt && rnd() < 0.7 ? (rnd() < 0.1 ? 0 : amount(false)) : null, records,
       ...(rnd() < 0.2 ? {} : { history: pick(["new", "now", "now", "filled"]) }),
+      ...(rnd() < 0.25 ? { closedMonth: ym(int(start + 1, Math.min(2100 * 12 + 11, M1 + 2))) } : rnd() < 0.05 ? { closedMonth: null } : {}),
     });
   }
   return { settings: { showDebt: rnd() < 0.5 }, kinds, assets };
@@ -61,7 +62,7 @@ function genData() {
 
 test(`무작위 대조 ${N}건`, () => {
   let checks = 0;
-  const seen = { carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0 };
+  const seen = { closedHidden: 0, closedDrop: 0, carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0 };
   for (let i = 0; i < N; i++) {
     const data = genData();
     const m = ym(int(M0 + 1, M1));
@@ -69,6 +70,8 @@ test(`무작위 대조 ${N}건`, () => {
 
     for (const a of data.assets) {
       assert.deepEqual(C.value(a, m), R.refValue(a, m), `value ${ctx}`);
+      if (a.closedMonth && m >= a.closedMonth && Object.keys(a.records).some((k) => k >= a.startMonth && k <= m)) seen.closedHidden++;
+      if (a.closedMonth && m === a.closedMonth && C.value(a, C.prevMonth(m))) seen.closedDrop++;
       const d = amount(true);
       assert.equal(C.applyDelta(a, m, d), R.refApplyDelta(a, m, d), `applyDelta ${ctx}`);
       const rem = C.value(a, m);
@@ -149,6 +152,10 @@ test("깨진 데이터는 계산을 멈춤", () => {
     { kinds: [ok], assets: [{ ...good, startMonth: "2026-13" }] },
     { kinds: [ok], assets: [{ ...good, records: { "2026-01": 1.5 } }] },
     { kinds: [ok], assets: [{ ...good, history: "later" }] },
+    { kinds: [ok], assets: [{ ...good, closedMonth: "2026-01" }] },
+    { kinds: [ok], assets: [{ ...good, closedMonth: "2025-12" }] },
+    { kinds: [ok], assets: [{ ...good, closedMonth: "2026-13" }] },
+    { kinds: [ok], assets: [{ ...good, closedMonth: "2101-01" }] },
   ];
   for (const b of broken) {
     const data = { settings: { showDebt: false }, ...b };

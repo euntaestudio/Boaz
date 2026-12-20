@@ -5,8 +5,9 @@
 - 파일 이름: `Boaz_backup_YYYY.MM.DD.json` (기기의 현지 날짜. Weighly와 같은 방식, Tae 2026.12.20 일)
 - 내용:
   ```
-  { app: "Boaz", format: 1, exported: "ISO 시각(UTC)", check: { "YYYY-MM": { life, retire, debt }, ... }, fingerprint: "8자리", state: 앱 전체 기록 }
+  { app: "Boaz", format: 2, exported: "ISO 시각(UTC)", check: { "YYYY-MM": { life, retire, debt }, ... }, fingerprint: "8자리", state: 앱 전체 기록 }
   ```
+- format 2 (ver 0.09): 자산에 정리한 달(closedMonth)이 생김. format 1 파일도 그대로 읽는다. 기록 범위(recordRange)는 정리한 달부터의 기록을 세지 않는다.
 - state는 앱이 저장하는 기록 전체다 (설정, 종류, 자산, 목표 등). 계산 명세(calc-spec.md) 1번 모양을 따른다.
 - check는 기록이 있는 첫 달부터 마지막 달까지 달마다 생활·노후·부채 합계다 (부채 보이기와 상관없이 셈). 불러올 때 state로 다시 계산해서 1원이라도 다르면 거절한다.
 - fingerprint는 state 전체 글자(JSON)의 지문(FNV-1a 32비트)이다. 합계에 드러나지 않는 변경(같은 묶음끼리 금액 바꾸기, 설정·이름·처음 기록 방식 바꾸기)도 잡는다. 파일이 깨졌거나 손으로 고친 것을 잡으려는 것이지 보안 장치는 아니다.

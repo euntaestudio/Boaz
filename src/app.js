@@ -5,10 +5,10 @@ import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRan
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.08";
+const VERSION = "0.09";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -691,7 +691,24 @@ function assetsScreen() {
             h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
         }),
       ]))),
+    closedSection(now, no),
     tabbar());
+}
+
+// 정리한 자산: 목록 맨 아래 따로 (금액은 합계에 넣지 않음)
+let showClosed = false;
+function closedSection(now, no) {
+  const list = state.assets.filter((a) => a.closedMonth && monthIndex(now) >= monthIndex(a.closedMonth));
+  if (!list.length) return null;
+  return h("section", { class: "list-group" },
+    h("button", { class: "group-head closed-head", onclick: () => { showClosed = !showClosed; render(); } },
+      h("span", { class: "group-no", text: String(no + 1).padStart(2, "0") }),
+      h("span", { class: "group-name", text: "정리한 자산" }),
+      h("span", { class: "group-count", text: `${list.length}개` }),
+      h("span", { class: "chev" + (showClosed ? " up" : ""), html: ICON.chev })),
+    showClosed ? list.map((a) => h("button", { class: "item", onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
+      h("div", {}, h("div", { class: "nm", text: a.name }), h("div", { class: "sm", text: `${monthDot(a.closedMonth)} 정리` })),
+      h("span", { class: "amt soft", text: "-" }))) : null);
 }
 
 // ---------- 자산 상세 ----------
@@ -722,13 +739,15 @@ function detailScreen() {
       h("span", { class: "m" }, monthDot(m), tag ? h("small", { text: tag }) : null),
       v.carried ? h("span", { class: "amt dash", text: "-" }) : h("span", { class: "amt" }, hideAmounts ? HIDDEN : won(v.value), unit("u15"))));
   }
-  const showVal = cur ? (hideAmounts ? HIDDEN : won(cur.value)) : "-";
+  const last = a.closedMonth ? value(a, prevMonth(a.closedMonth)) : null; // 정리한 자산은 정리 전 마지막 금액을 회색으로
+  const shownV = cur || last;
+  const showVal = shownV ? (hideAmounts ? HIDDEN : won(kind.group === "debt" ? -shownV.value : shownV.value)) : "-";
   return h("div", { class: "screen" },
     pageHead([h("span", { class: "t", text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })],
       h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) }),
       h("button", { class: "back-link", "aria-label": "자산으로 돌아가기", onclick: () => { detail = null; render(); } }, h("span", { html: ICON.back }), h("span", { text: "자산" }))),
-    h("div", { class: "detail-label", text: `${kind.name} · ${GROUP_NAME[kind.group]}` }),
-    h("div", { class: "detail-num" }, kind.group === "debt" && cur && !hideAmounts ? won(-cur.value) : showVal, h("small", { text: " 원" })),
+    h("div", { class: "detail-label", text: a.closedMonth ? `${kind.name} · ${GROUP_NAME[kind.group]} · ${monthDot(a.closedMonth)} 정리` : `${kind.name} · ${GROUP_NAME[kind.group]}` }),
+    h("div", { class: "detail-num" + (cur ? "" : " soft") }, showVal, h("small", { text: " 원" })),
     changeLine,
     h("section", { class: "group", style: "margin-top:40px" },
       h("div", { class: "group-head" }, h("span", { class: "group-no", text: "01" }), h("span", { class: "group-name", text: "달별 기록" })),
@@ -853,7 +872,11 @@ function formScreen() {
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
     h("div", { style: "height:40px" }),
-    adding.editId ? h("div", { style: "margin:25px 25px 0" }, h("button", { class: "text-btn danger", text: "삭제", onclick: removeAsset })) : null,
+    adding.editId ? h("div", { class: "edit-actions" },
+      state.assets.find((x) => x.id === adding.editId)?.closedMonth
+        ? h("button", { class: "text-btn", text: "정리 취소", onclick: reopenThis })
+        : h("button", { class: "text-btn", text: "정리", onclick: closeThis }),
+      h("button", { class: "text-btn danger", text: "삭제", onclick: removeAsset })) : null,
     h("div", { class: "save-wrap" }, h("button", { class: "big-btn", disabled: true, onclick: adding.editId ? saveEdit : saveAsset }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
 }
 
@@ -890,6 +913,29 @@ function saveEdit() {
     state = next;
   } catch { ask("저장하지 못했어요.", "기존 기록은 그대로예요. 다시 시도해 주세요.", [{ label: "확인", value: true, primary: true }]); return; }
   detail = { id: adding.editId }; adding = null; render(); window.scrollTo(0, 0); toast("계좌 정보를 저장했어요.");
+}
+
+async function closeThis() {
+  const a = state.assets.find((x) => x.id === adding.editId);
+  const now = thisMonth();
+  if (monthIndex(now) <= monthIndex(a.startMonth)) {
+    ask("이번 달에 시작한 자산은 정리할 수 없어요.", "잘못 만든 자산이면 삭제를 써 주세요.", [{ label: "확인", value: true, primary: true }]);
+    return;
+  }
+  const ok = await ask(`${a.name}을(를) 정리할까요?`, `만기·해지로 끝난 자산을 정리해요. ${monthName(now)}부터 순자산에서 빠지고, 지난 기록은 그대로 남아요. 받은 금액은 매달 입력에서 받은 통장에 더해 주세요. 정리는 나중에 취소할 수 있어요.`, [{ label: "취소", value: false }, { label: "정리", value: true, primary: true }]);
+  if (!ok) return;
+  try { const next = closeAsset(state, a.id, now); saveState(next, storage); state = next; }
+  catch { ask("정리하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  adding = null; detail = { id: a.id }; render(); window.scrollTo(0, 0); toast("정리했어요.");
+}
+
+async function reopenThis() {
+  const a = state.assets.find((x) => x.id === adding.editId);
+  const ok = await ask(`${a.name} 정리를 취소할까요?`, `${monthDot(a.closedMonth)}부터 다시 순자산에 들어가요.`, [{ label: "취소", value: false }, { label: "정리 취소", value: true, primary: true }]);
+  if (!ok) return;
+  try { const next = reopenAsset(state, a.id); saveState(next, storage); state = next; }
+  catch { ask("정리를 취소하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  adding = null; detail = { id: a.id }; render(); window.scrollTo(0, 0); toast("정리를 취소했어요.");
 }
 
 async function removeAsset() {

@@ -87,6 +87,12 @@ function validateAsset(asset, isDebt = false) {
     const why = refCheckAmount(v, allowNeg, isDebt);
     if (why !== null) throw new Error("record at " + key + " fails checkAmount: " + why);
   }
+  // ver 0.04: closedMonth (null/undefined = not closed) must be a data month strictly after startMonth
+  const cm = asset.closedMonth;
+  if (cm !== null && cm !== undefined) {
+    if (!isDataMonth(cm)) throw new Error("bad closedMonth: " + String(cm));
+    if (monthIndex(cm) <= monthIndex(asset.startMonth)) throw new Error("closedMonth not after startMonth: " + cm);
+  }
   const h = asset.history;
   if (h !== undefined && h !== "new" && h !== "now" && h !== "filled") throw new Error("bad history: " + String(h));
   // 8-3 additions: filledMonths entries valid, not before startMonth, present in records
@@ -100,6 +106,12 @@ function validateAsset(asset, isDebt = false) {
       if (!Object.prototype.hasOwnProperty.call(recs, f)) throw new Error("filledMonths entry not in records: " + f);
     }
   }
+}
+// closedMonth as BigInt index, or null when the asset is not closed.
+// Records at or after this month stay stored but are ignored by every calculation.
+function closedIndex(asset) {
+  const cm = asset.closedMonth;
+  return cm === null || cm === undefined ? null : monthIndex(cm);
 }
 function historyOf(asset) {
   return asset.history === undefined ? "new" : asset.history;
@@ -136,6 +148,8 @@ function valueBig(asset, month) {
   const start = monthIndex(asset.startMonth);
   let cur = monthIndex(month);
   if (cur < start) return null;
+  const closed = closedIndex(asset);
+  if (closed !== null && cur >= closed) return null; // closed from closedMonth on (section 2)
   const recs = asset.records || {};
   const target = cur;
   while (cur >= start) {
@@ -352,9 +366,11 @@ export function refAppStartMonth(data) {
     const g = groupOf(data, a);
     if (g !== "life" && g !== "retire") continue; // debt not counted (8-1)
     const st = monthIndex(a.startMonth);
+    const closed = closedIndex(a);
     for (const key of Object.keys(a.records)) {
       const k = monthIndex(key);
       if (k < st) continue;
+      if (closed !== null && k >= closed) continue; // records from closedMonth on are ignored (8-1)
       if (best === null || k < best) best = k;
     }
   }
@@ -407,9 +423,11 @@ export function refApplyFill(asset, from, monthly) {
   const fromIdx = monthIndex(from);
   const st = monthIndex(asset.startMonth);
   // first amount month: earliest record month >= startMonth, found by walking upward
+  const closed = closedIndex(asset);
   let lastKey = null;
   for (const key of Object.keys(asset.records)) {
     const k = monthIndex(key);
+    if (closed !== null && k >= closed) continue; // ignored records (closedMonth)
     if (lastKey === null || k > lastKey) lastKey = k;
   }
   if (lastKey === null || lastKey < st) return asset;

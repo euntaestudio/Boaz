@@ -158,3 +158,17 @@ export function formFromAsset(a) {
     rate: g(a.rate), expected: w(a.expected), initialLoan: w(a.initialLoan), company: g(a.company), memo: g(a.memo),
   };
 }
+
+// 정리: 그 달부터 자산을 갖고 있지 않음 (기록은 그대로 둠, 명세 ver 0.04)
+export function closeAsset(state, id, month) {
+  const a = state.assets.find((x) => x.id === id);
+  if (!a) throw new Error("자산 없음");
+  const out = { ...state, assets: state.assets.map((x) => (x.id === id ? { ...x, closedMonth: month } : x)) };
+  validateState(out); // 시작 달보다 늦지 않으면 여기서 막힘
+  return out;
+}
+export function reopenAsset(state, id) {
+  const out = { ...state, assets: state.assets.map((x) => { if (x.id !== id) return x; const { closedMonth, ...rest } = x; return rest; }) };
+  validateState(out);
+  return out;
+}

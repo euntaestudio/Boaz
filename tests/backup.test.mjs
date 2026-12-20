@@ -84,7 +84,7 @@ test(`고친 백업 파일은 거절 ${N}건`, () => {
   assert.equal(readBackup("").reason, "notJson");
   assert.equal(readBackup(JSON.stringify({ ...JSON.parse(good), app: "Weighly" })).reason, "notBoaz");
   assert.equal(readBackup(JSON.stringify({ app: "weightlog", v: 1 })).reason, "notBoaz");
-  assert.equal(readBackup(JSON.stringify({ ...JSON.parse(good), format: 2 })).reason, "newerFormat");
+  assert.equal(readBackup(JSON.stringify({ ...JSON.parse(good), format: 3 })).reason, "newerFormat");
   const noCheck = JSON.parse(good); delete noCheck.check;
   assert.equal(readBackup(JSON.stringify(noCheck)).reason, "checkMismatch");
   assert.equal(readBackup(" \n" + good + "\n ").ok, true); // 메모 앱에서 복사한 앞뒤 빈칸

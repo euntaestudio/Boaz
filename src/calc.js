@@ -62,6 +62,7 @@ export function value(asset, ym) {
   const m = monthIndex(ym);
   const start = monthIndex(asset.startMonth);
   if (m < start) return null;
+  if (asset.closedMonth && m >= monthIndex(asset.closedMonth)) return null; // 정리한 달부터는 없음 (명세 2번)
   const months = sortedRecordMonths(asset);
   let found = null;
   for (const r of months) {
@@ -102,6 +103,10 @@ export function validateData(data) {
       }
     }
     inYearRange(a.startMonth);
+    if (a.closedMonth !== undefined && a.closedMonth !== null) {
+      inYearRange(a.closedMonth); // 모양도 함께 검사 (monthIndex)
+      if (monthIndex(a.closedMonth) <= monthIndex(a.startMonth)) throw new Error(`정리한 달이 시작 달보다 늦지 않음: ${a.id}`);
+    }
     const isDebt = data.kinds.find((k) => k.id === a.kindId).group === "debt";
     for (const [k, v] of Object.entries(a.records || {})) {
       inYearRange(k);
@@ -280,9 +285,10 @@ export function appStartMonth(data) {
   for (const a of data.assets) {
     if (groupOf(data, a) === "debt") continue; // 부채는 세지 않음 (명세 8-1)
     const start = monthIndex(a.startMonth);
+    const end = a.closedMonth ? monthIndex(a.closedMonth) : Infinity;
     for (const k of Object.keys(a.records || {})) {
       const r = monthIndex(k);
-      if (r >= start && (best === null || r < best)) best = r;
+      if (r >= start && r < end && (best === null || r < best)) best = r;
     }
   }
   return best === null ? null : monthString(best);
@@ -364,10 +370,12 @@ export function monthlyTotals(data, fromYm, toYm) {
       .filter(([r]) => r >= start)
       .sort((x, y) => x[0] - y[0]);
     let j = -1, cur = null;
+    const end = a.closedMonth ? monthIndex(a.closedMonth) : Infinity; // 정리한 달부터는 없음 (명세 2번)
     // from 이전 기록 중 마지막을 찾아 둠 (이어 쓰기)
     while (j + 1 < recs.length && recs[j + 1][0] < from) { j++; cur = recs[j][1]; }
     for (let i = 0; i < n; i++) {
       const m = from + i;
+      if (m >= end) break;
       while (j + 1 < recs.length && recs[j + 1][0] <= m) { j++; cur = recs[j][1]; }
       if (j < 0) continue;
       if (g === "life") { life[i] = assertSafe(life[i] + cur, "life"); visible[i] = true; }
