@@ -8,7 +8,7 @@ import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, mont
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.06";
+const VERSION = "0.07";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -40,6 +40,8 @@ const ICON = {
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="4" ry="5.5"/><ellipse cx="16" cy="12" rx="4" ry="5.5"/><circle cx="9.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/><circle cx="17.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3M12.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3"/><path stroke-width="1.1" d="M5.3 13.6c-.5.3-1.2.5-1.9.5M7 14.9c-.3.6-.8 1.1-1.4 1.5M9 15.2c0 .7-.2 1.3-.5 1.9M18.7 13.6c.5.3 1.2.5 1.9.5M17 14.9c.3.6.8 1.1 1.4 1.5M15 15.2c0 .7.2 1.3.5 1.9"/></svg>',
   info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>',
+  prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
+  next2: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -94,7 +96,7 @@ function homeScreen() {
   const t = totals(state, now);
   const showDebt = !!state.settings?.showDebt;
   const ch = t.hasData ? change(state, now) : null;
-  const eye = h("button", { class: "icon-btn", "aria-label": hideAmounts ? "금액 보이기" : "금액 숨기기", html: hideAmounts ? ICON.eyeOff : ICON.eye, style: "margin-right:-12px",
+  const eye = h("button", { class: "round-btn", "aria-label": hideAmounts ? "금액 보이기" : "금액 숨기기", html: hideAmounts ? ICON.eyeOff : ICON.eye,
     onclick: () => { hideAmounts = !hideAmounts; try { localStorage.setItem("boaz.hide", hideAmounts ? "1" : "0"); } catch {} render(); } });
   const head = pageHead(h("span", { class: "logo", text: "BOAZ" }), eye);
   const btn = h("div", { class: "home-btn" }, h("button", { class: "big-btn", onclick: () => openMonthly(now) }, h("span", { text: `${monthName(now)} 입력하기` }), h("span", { class: "arrow", text: "→" })));
@@ -200,6 +202,62 @@ function homeChart(now) {
 
 function placeholder(title) {
   return h("div", { class: "screen tabbed" }, pageHead(h("span", { class: "t", text: title })), h("div", { class: "empty", text: "다음 순서에 만들어요." }), tabbar());
+}
+
+// ---------- 날짜 고르기 창 (F 시안 느낌: 선 목록·먹색 선택·황동 오늘) ----------
+// value: "YYYY-MM-DD" | null, max: 고를 수 있는 마지막 날 | null, done(v): 선택(v) 또는 지우기(null)
+function openDatePicker(value, max, done) {
+  const today = todayStr();
+  let view = (value || today).slice(0, 7); // 보고 있는 달
+  let mode = "days"; // days | months
+  const body = h("div", { class: "cal" });
+  const ym = (s) => [Number(s.slice(0, 4)), Number(s.slice(5, 7))];
+  const pad = (n) => String(n).padStart(2, "0");
+  const maxYm = max ? max.slice(0, 7) : null;
+  const shift = (n) => { const [y, m] = ym(view); const d = new Date(y, m - 1 + n, 1); const nv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; if (maxYm && nv > maxYm) return; view = nv; draw(); };
+  let close;
+  function draw() {
+    body.textContent = "";
+    const [y, m] = ym(view);
+    if (mode === "days") {
+      body.append(h("div", { class: "cal-head" },
+        h("button", { class: "cal-title", onclick: () => { mode = "months"; draw(); } }, `${y}년 ${m}월`, h("span", { html: ICON.down })),
+        h("div", { class: "cal-nav" },
+          h("button", { class: "icon-btn", "aria-label": "이전 달", html: ICON.prev, onclick: () => shift(-1) }),
+          h("button", { class: "icon-btn", "aria-label": "다음 달", html: ICON.next2, disabled: !!(maxYm && view >= maxYm), onclick: () => shift(1) }))));
+      body.append(h("div", { class: "cal-week" }, ["일", "월", "화", "수", "목", "금", "토"].map((w) => h("span", { text: w }))));
+      const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+      const cells = [];
+      for (let i = 0; i < first; i++) cells.push(h("span"));
+      for (let d = 1; d <= days; d++) {
+        const ds = `${y}-${pad(m)}-${pad(d)}`;
+        const off = max && ds > max;
+        cells.push(h("button", { class: "cal-day" + (ds === value ? " sel" : "") + (ds === today ? " today" : ""), disabled: off, text: String(d),
+          onclick: () => { close(); done(ds); } }));
+      }
+      while (cells.length < 42) cells.push(h("span"));
+      body.append(h("div", { class: "cal-grid" }, cells));
+    } else {
+      body.append(h("div", { class: "cal-head" },
+        h("button", { class: "cal-title", onclick: () => { mode = "days"; draw(); } }, `${y}년`, h("span", { class: "up", html: ICON.down })),
+        h("div", { class: "cal-nav" },
+          h("button", { class: "icon-btn", "aria-label": "이전 해", html: ICON.prev, onclick: () => { view = `${y - 1}-${pad(m)}`; draw(); } }),
+          h("button", { class: "icon-btn", "aria-label": "다음 해", html: ICON.next2, disabled: !!(maxYm && `${y + 1}-01` > maxYm), onclick: () => { view = `${y + 1}-${pad(maxYm && `${y + 1}-${pad(m)}` > maxYm ? Number(maxYm.slice(5)) : m)}`; draw(); } }))));
+      body.append(h("div", { class: "cal-months" }, Array.from({ length: 12 }, (_, i) => {
+        const v = `${y}-${pad(i + 1)}`;
+        return h("button", { class: "cal-mon" + (v === view ? " sel" : ""), disabled: !!(maxYm && v > maxYm), text: `${i + 1}월`, onclick: () => { view = v; mode = "days"; draw(); } });
+      })));
+    }
+    body.append(h("div", { class: "cal-foot" },
+      h("button", { class: "text-btn", text: "지우기", onclick: () => { close(); done(null); } }),
+      h("button", { class: "text-btn", text: "오늘", onclick: () => { if (max && today > max) return; close(); done(today); } })));
+  }
+  // 좌우로 밀면 이전·다음 달 (공통 규칙 34번)
+  let x0 = null;
+  body.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  body.addEventListener("touchend", (e) => { if (x0 === null || mode !== "days") return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) shift(dx < 0 ? 1 : -1); });
+  draw();
+  close = openSheet(() => [body]);
 }
 
 // ---------- 설정 ----------
@@ -754,10 +812,10 @@ function formScreen() {
     const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
     if (def.kind === "date") {
       const shown = h("span", { class: "shown", text: f[key] ? dateDot(f[key]) : "" });
-      const input = h("input", { type: "date", "aria-label": label, value: f[key] || "", max: new Date().toISOString().slice(0, 10), "data-key": key,
-        onchange: (e) => { shown.textContent = e.target.value ? dateDot(e.target.value) : ""; onChange(e.target.value); } });
-      if (key === "maturity") input.removeAttribute("max");
-      field = h("div", { class: "field" }, shown, input);
+      const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
+        shown.textContent = v ? dateDot(v) : ""; onChange(v || "");
+      }) });
+      field = h("div", { class: "field" }, shown, btn);
     } else {
       const unitText = { won: "원", day: "일", rate: "%" }[def.kind];
       const input = h("input", {
@@ -789,7 +847,7 @@ function formScreen() {
     h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
     section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
     section("02", `${kind.name} 정보`, extra, true),
-    section(extra.length ? "03" : "02", "더 적기", ["company", "memo"], true),
+    section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
     h("div", { style: "height:40px" }),
     adding.editId ? h("div", { style: "margin:25px 25px 0" }, h("button", { class: "text-btn danger", text: "삭제", onclick: removeAsset })) : null,
     h("div", { class: "save-wrap" }, h("button", { class: "big-btn", disabled: true, onclick: adding.editId ? saveEdit : saveAsset }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
@@ -891,9 +949,9 @@ function openQuestionSheet(q, now) {
       : h("div", { class: "foot" }, `개설일이 ${monthKo(q.appStart)} 이후라면 개설일을 적어 주세요.`,
           h("button", { class: "text-btn", text: "개설일 적기", onclick: () => {
             close();
-            const inp = app.querySelector('input[data-key="openDate"]');
+            const inp = app.querySelector('button[data-key="openDate"]');
             inp?.scrollIntoView({ block: "center" });
-            try { inp?.showPicker(); } catch { inp?.focus(); }
+            inp?.click();
           } })));
   // 손잡이를 잡고 아래로 내리면 닫힘
   let y0 = null;
@@ -902,6 +960,10 @@ function openQuestionSheet(q, now) {
   sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
   document.body.append(back, sheet);
 }
+
+// 입력 중(키보드가 떠 있을 때)에는 화면 아래 고정 버튼을 숨겨, 키보드 위아래로 떠다니지 않게 한다
+document.addEventListener("focusin", (e) => { if (e.target.matches("input, textarea")) document.body.classList.add("typing"); });
+document.addEventListener("focusout", (e) => { if (e.target.matches("input, textarea")) setTimeout(() => { if (!document.activeElement?.matches("input, textarea")) { document.body.classList.remove("typing"); window.scrollBy(0, 0); } }, 50); });
 
 // ---------- 그리기 ----------
 function render() {
@@ -921,6 +983,6 @@ function render() {
 }
 
 render();
-setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 800);
+setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 1300);
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});

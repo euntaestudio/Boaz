@@ -124,7 +124,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .page-head .tabs { margin-left: 25px; font-size: 12px; line-height: 1.2; }
 .page-head .tabs .on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
 .list-group { margin: 45px 25px 0; }
-.kind-label { padding-top: 20px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }
+.kind-label { padding-top: 20px; padding-bottom: 5px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }
 .item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .item .nm { font-size: 15px; line-height: 1.2; }
 .item .sm { margin-top: 5px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
@@ -184,6 +184,36 @@ button.item { width: 100%; text-align: left; }
 .info-row .k { color: var(--gray); }
 .text-btn.danger { color: var(--burgundy); }
 
+/* 눈 버튼 (Weighly처럼 동그라미) */
+.round-btn { width: 45px; height: 45px; flex: none; border-radius: 50%; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+.round-btn svg { width: 22px; height: 22px; }
+
+/* 입력 중에는 아래 고정 버튼 숨김 */
+body.typing .save-wrap { display: none; }
+
+/* 날짜 고르기 창 */
+.date-btn { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cal { margin-top: 20px; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
+.cal-title { display: flex; align-items: flex-end; gap: 4px; font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cal-title span { display: flex; margin-bottom: 1px; }
+.cal-title span.up svg { transform: rotate(180deg); }
+.cal-nav { display: flex; margin-right: -12px; }
+.cal-nav .icon-btn:disabled svg { stroke: var(--light); }
+.cal-week { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 15px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); text-align: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 10px; }
+.cal-grid > * { height: 45px; }
+.cal-day { display: flex; align-items: center; justify-content: center; position: relative; font-size: 15px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cal-day.sel::before { content: ""; position: absolute; width: 40px; height: 40px; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; background: var(--ink); z-index: -1; }
+.cal-day.sel { color: var(--bg); font-weight: 600; z-index: 0; }
+.cal-day.today::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--brass); }
+.cal-day:disabled { color: var(--light); }
+.cal-months { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 45px; align-content: start; gap: 10px; margin-top: 20px; min-height: 289px; } /* 날짜 보기와 같은 높이: 창이 튀지 않게 */
+.cal-mon { height: 45px; border: 1px solid var(--line); font-size: 15px; line-height: 1.2; }
+.cal-mon.sel { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+.cal-mon:disabled { color: var(--light); }
+.cal-foot { display: flex; justify-content: space-between; margin-top: 15px; border-top: 1px solid var(--line); }
+
 /* 설정 */
 .srow { width: 100%; min-height: 70px; padding: 12.5px 0; display: flex; align-items: center; justify-content: space-between; gap: 15px; border-bottom: 1px solid var(--line); text-align: left; }
 .srow .lbl { display: flex; flex-direction: column; gap: 5px; font-size: 15px; line-height: 1.2; }
@@ -238,7 +268,7 @@ button.item { width: 100%; text-align: left; }
     <div class="shapes"><svg width="18" height="18" viewBox="24 72 36 36"><path d="M26 74H32V88H52V74H58V106H26Z" fill="#1C1C1E" stroke="#1C1C1E" stroke-width="4" stroke-linejoin="round"/></svg><svg width="18" height="18" viewBox="72 72 36 36"><circle cx="90" cy="90" r="18" fill="#B3B1AB"/></svg><svg width="18" height="18" viewBox="120 72 36 36"><path d="M122 106L154 106L138 74Z" fill="#8A8883" stroke="#8A8883" stroke-width="4" stroke-linejoin="round"/></svg></div>
     <div class="name" aria-label="BOAZ"><span style="transform:translateX(-0.25px)">B</span><span style="transform:translateX(0.08px)">O</span><span style="transform:translateX(0.66px)">A</span><span style="transform:translateX(1.24px)">Z</span></div>
   </div>
-  <div class="by">euntae studio · ver 0.06</div>
+  <div class="by">euntae studio · ver 0.07</div>
 </div>
 <main id="app"></main>
 <script type="module" src="src/app.js"></script>
