@@ -20,3 +20,16 @@ export const monthName = (ym) => `${Number(ym.slice(5, 7))}월`;
 export function thisMonth(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
+
+const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
+// "2027-06-30" → "2027.06.30 수" (입력 칸·목록)
+export function dateDot(d) {
+  const [y, m, dd] = d.split("-").map(Number);
+  const w = DAYS[new Date(y, m - 1, dd).getDay()];
+  return `${d.replace(/-/g, ".")} ${w}`;
+}
+// "2026-03-15" → "2026년 3월 15일", "2026-06" → "2026년 6월" (문구 속 날짜)
+export const dateKo = (d) => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
+export const monthKo = (ym) => `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}월`;
+// 이번 달과 해가 같으면 "11월", 다르면 "2025년 11월"
+export const monthNear = (ym, now) => (ym.slice(0, 4) === now.slice(0, 4) ? `${Number(ym.slice(5, 7))}월` : monthKo(ym));

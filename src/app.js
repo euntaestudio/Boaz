@@ -2,11 +2,12 @@
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
 import { loadState, saveState } from "./store.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth } from "./calc.js";
-import { won, groupDigits, monthDot, monthName, thisMonth } from "./format.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value } from "./calc.js";
+import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.01";
+const VERSION = "0.02";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -34,6 +35,8 @@ const ICON = {
   back: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
   down: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   open: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+  plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
   assets: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>',
@@ -252,6 +255,220 @@ async function saveMonthly() {
   }
 }
 
+// ---------- 자산 탭 ----------
+const GROUP_NAME = { life: "생활 자산", retire: "노후 자산", debt: "부채" };
+function visibleGroups() { return state.settings?.showDebt ? ["life", "retire", "debt"] : ["life", "retire"]; }
+
+function assetsScreen() {
+  const now = thisMonth();
+  const t = totals(state, now);
+  const kindById = new Map(state.kinds.map((k) => [k.id, k]));
+  const groups = visibleGroups().map((g) => ({ g, kinds: state.kinds.filter((k) => k.group === g).map((k) => ({ k, assets: state.assets.filter((a) => a.kindId === k.id && value(a, now) !== null) })).filter((x) => x.assets.length) })).filter((x) => x.kinds.length);
+  let no = 0;
+  return h("div", { class: "screen tabbed" },
+    h("div", { class: "page-head" },
+      h("div", { style: "display:flex;align-items:baseline" }, h("span", { class: "t", text: "자산" }), h("span", { class: "tabs" }, h("span", { class: "on", text: "목록" }))),
+      h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: openAdd, style: "margin-right:-11px" })),
+    groups.length === 0 ? h("div", { class: "empty", text: "아직 추가한 자산이 없어요. 오른쪽 위 +를 눌러 추가해 주세요." }) : null,
+    groups.map(({ g, kinds }) => h("section", { class: "list-group" },
+      h("div", { class: "group-head" },
+        h("span", { class: "group-no", text: String(++no).padStart(2, "0") }),
+        h("span", { class: "group-name", text: GROUP_NAME[g] }),
+        h("span", { class: "group-total" }, g === "debt" ? (t.debt > 0 ? won(-t.debt) : "0") : won(g === "life" ? t.life : t.retire), unit("u18"))),
+      kinds.map(({ k, assets }) => [
+        assets.length === 1 && assets[0].name === k.name ? null
+          : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + value(a, now).value, 0)), unit("u12"))),
+        assets.map((a) => {
+          const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateDot(a.maturity)}` : null;
+          return h("div", { class: "item" },
+            h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
+            h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
+        }),
+      ]))),
+    tabbar());
+}
+
+// ---------- 자산 추가 ----------
+let adding = null; // { step: "kind" } | { step: "form", kindId, form, touched }
+
+function openAdd() { adding = { step: "kind" }; render(); window.scrollTo(0, 0); }
+
+function kindScreen() {
+  let no = 0;
+  return h("div", { class: "screen" },
+    h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: () => { adding = null; render(); } })),
+    h("div", { class: "title", text: "자산 추가" }),
+    h("div", { class: "desc", text: "추가할 자산의 종류를 선택해 주세요. 종류는 자산 화면의 편집에서 더하고 고칠 수 있어요." }),
+    visibleGroups().map((g) => {
+      const kinds = state.kinds.filter((k) => k.group === g);
+      if (!kinds.length) return null;
+      return h("section", { class: "group" },
+        h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: {}, touched: {} }; render(); window.scrollTo(0, 0); } },
+          h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
+          h("span", { html: ICON.next }))));
+    }),
+    h("div", { style: "margin:25px 25px 40px" }, h("button", { class: "text-btn", text: "+ 새 종류 만들기", onclick: () => toast("새 종류 만들기는 다음 버전에서 열려요.") })));
+}
+
+const FIELD = {
+  name: { label: "이름", kind: "text", max: 30 },
+  amount: { label: (m, debt) => `${monthName(m)} ${debt ? "남은 금액" : "금액"}`, kind: "won" },
+  openDate: { label: "개설일", kind: "date", note: "개설일로 이전 기록을 어떻게 할지 정해요." },
+  purpose: { label: "용도", kind: "text", max: 20 },
+  maturity: { label: "만기일", kind: "date" },
+  monthly: { label: (m, debt) => (debt ? "월 상환액" : "월 납입액"), kind: "won" },
+  payDay: { label: (m, debt) => (debt ? "매달 상환일" : "매달 납입일"), kind: "day" },
+  rate: { label: "금리", kind: "rate" },
+  expected: { label: "만기 예상 수령액", kind: "won", note: "금융사가 안내한 금액을 적어요." },
+  initialLoan: { label: "처음 빌린 금액", kind: "won" },
+  company: { label: "금융사", kind: "text", max: 20 },
+  memo: { label: "메모", kind: "text", max: 100 },
+};
+const BAD = { invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
+
+function formScreen() {
+  const now = thisMonth();
+  const kind = state.kinds.find((k) => k.id === adding.kindId);
+  const debt = kind.group === "debt";
+  const f = adding.form;
+  const row = (key) => {
+    const def = FIELD[key];
+    const label = typeof def.label === "function" ? def.label(now, debt) : def.label;
+    const note = h("div", { class: "note hidden" });
+    let field;
+    const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
+    if (def.kind === "date") {
+      const shown = h("span", { class: "shown", text: f[key] ? dateDot(f[key]) : "" });
+      const input = h("input", { type: "date", "aria-label": label, value: f[key] || "", max: new Date().toISOString().slice(0, 10), "data-key": key,
+        onchange: (e) => { shown.textContent = e.target.value ? dateDot(e.target.value) : ""; onChange(e.target.value); } });
+      if (key === "maturity") input.removeAttribute("max");
+      field = h("div", { class: "field" }, shown, input);
+    } else {
+      const unitText = { won: "원", day: "일", rate: "%" }[def.kind];
+      const input = h("input", {
+        type: "text", "aria-label": label, autocomplete: "off", value: f[key] || "", "data-key": key,
+        class: unitText ? "" : "txt", maxlength: def.max || (def.kind === "rate" ? 5 : def.kind === "day" ? 2 : 17),
+        inputmode: def.kind === "text" ? "text" : def.kind === "rate" ? "decimal" : "numeric",
+        oninput: (e) => {
+          if (def.kind === "won") e.target.value = groupDigits(e.target.value);
+          if (def.kind === "day") e.target.value = e.target.value.replace(/[^0-9]/g, "");
+          if (def.kind === "rate") e.target.value = e.target.value.replace(/[^0-9.]/g, "");
+          onChange(e.target.value);
+        },
+      });
+      field = h("div", { class: "field" }, input, unitText ? h("span", { class: "u18", text: unitText }) : null);
+    }
+    const r = h("div", { class: "frow" + (def.note ? " has-note" : ""), "data-row": key },
+      h("div", { class: "line" }, h("span", { class: "lb", text: label }), field),
+      def.note ? h("div", { class: "note", text: def.note, "data-default": def.note }) : note);
+    return r;
+  };
+  const section = (no, title, keys, optional) => keys.length ? h("section", { class: "group" },
+    h("div", { class: "group-head" }, h("span", { class: "group-no", text: no }), h("span", { class: "group-name", text: title }), optional ? h("span", { class: "opt", text: "비워 둬도 돼요" }) : null),
+    keys.map(row)) : null;
+  const extra = TEMPLATE_FIELDS[kind.template] || [];
+  return h("div", { class: "screen with-save" },
+    h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
+    h("div", { class: "label-top", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
+    h("div", { class: "title", text: `${kind.name} 추가` }),
+    h("div", { class: "desc", text: `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
+    section("01", "기본 정보", ["name", "amount", "openDate"], false),
+    section("02", `${kind.name} 정보`, extra, true),
+    section(extra.length ? "03" : "02", "더 적기", ["company", "memo"], true),
+    h("div", { style: "height:40px" }),
+    h("div", { class: "save-wrap" }, h("button", { class: "big-btn", disabled: true, onclick: saveAsset }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
+}
+
+// 입력할 때마다: 틀린 칸 아래 안내, 저장 버튼 켜고 끄기 (다시 그리지 않아 키보드가 닫히지 않게)
+function refreshForm() {
+  const kind = state.kinds.find((k) => k.id === adding.kindId);
+  const errors = checkForm(adding.form, thisMonth(), kind);
+  for (const r of app.querySelectorAll("[data-row]")) {
+    const key = r.dataset.row;
+    const note = r.querySelector(".note");
+    const err = adding.touched[key] && adding.form[key] && errors[key] && errors[key] !== "empty" ? BAD[errors[key]] || BAD.invalid : null;
+    if (err) { note.textContent = err; note.classList.add("bad"); note.classList.remove("hidden"); }
+    else if (note.dataset.default) { note.textContent = note.dataset.default; note.classList.remove("bad"); }
+    else { note.classList.add("hidden"); note.classList.remove("bad"); }
+  }
+  app.querySelector(".save-wrap .big-btn").disabled = Object.keys(errors).length > 0;
+}
+
+async function leaveForm() {
+  const typed = Object.values(adding.form).some((v) => v);
+  if (typed) {
+    const ok = await ask("저장하지 않고 나갈까요?", "적은 내용은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
+    if (!ok) return;
+  }
+  adding = { step: "kind" };
+  render();
+}
+
+const newId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+function commitAsset(choice) {
+  const kind = state.kinds.find((k) => k.id === adding.kindId);
+  try {
+    const next = addAsset(state, adding.form, thisMonth(), kind, choice, newId());
+    saveState(next, storage);
+    state = next;
+  } catch {
+    ask("저장하지 못했어요.", "기존 기록은 그대로예요. 다시 시도해 주세요.", [{ label: "확인", value: true, primary: true }]);
+    return;
+  }
+  adding = null;
+  tab = "assets";
+  render();
+  window.scrollTo(0, 0);
+  toast("자산을 추가했어요.");
+}
+
+function saveAsset() {
+  const now = thisMonth();
+  const kind = state.kinds.find((k) => k.id === adding.kindId);
+  if (Object.keys(checkForm(adding.form, now, kind)).length) return;
+  const q = questionFor(state, adding.form, now, kind);
+  if (!q) { commitAsset(null); return; }
+  openQuestionSheet(q, now);
+}
+
+function openQuestionSheet(q, now) {
+  const nbsp = (s) => s.replace(/ /g, "\u00A0");
+  const close = () => { back.remove(); sheet.remove(); };
+  const back = h("div", { class: "sheet-back", onclick: close });
+  const fromM = monthNear(q.from, now), lastM = monthNear(prevMonth(now), now);
+  const how = q.monthly > 0 ? ` ${nbsp(`월 납입액 ${won(q.monthly)}원만큼`)} ${nbsp("한 달씩")} 줄여서 채워요.` : " 지금 금액과 같은 금액으로 채워요.";
+  const ex = q.single ? `${lastM}은 ${won(q.lastValue)}원으로 채워요.` : `${lastM}은 ${won(q.lastValue)}원, ${fromM}은 ${won(q.fromValue)}원으로 채워요.`;
+  const openSet = q.openMonth !== null;
+  const sheet = h("div", { class: "sheet" + (openSet ? "" : " with-btn"), role: "dialog", "aria-modal": "true", "aria-label": "이번 달 이전의 기록은 어떻게 할까요?" },
+    h("div", { class: "handle" }),
+    h("div", { class: "meta", text: `${openSet ? `개설일 ${dateKo(adding.form.openDate)}` : "개설일을 비워 두었어요"} · 앱 기록 시작 ${monthKo(q.appStart)}` }),
+    h("div", { class: "q" }, "이번 달 이전의 기록은", h("br"), "어떻게 할까요?"),
+    h("button", { class: "choice", onclick: () => { close(); commitAsset("fill"); } },
+      h("span", { class: "top" }, h("span", { text: `${fromM}부터 채워 주세요` }), h("span", { class: "ar", text: "→" })),
+      h("span", { class: "d", text: `${q.fromIsOpen ? "개설한" : "앱 기록을 시작한"} ${fromM}부터 저번 달까지 채워요.${how}` }),
+      h("span", { class: "d", text: ex })),
+    h("button", { class: "choice", onclick: () => { close(); commitAsset("now"); } },
+      h("span", { class: "top" }, h("span", { text: "이번 달부터 기록할게요" }), h("span", { class: "ar", text: "→" })),
+      h("span", { class: "d", text: "이전 기록은 비워 둬요. 이번 달 순자산 변화는 이 자산을 빼고 계산해요." })),
+    openSet
+      ? h("div", { class: "foot", text: "선택한 방식은 나중에 계좌 정보 창에서 바꿀 수 있어요." })
+      : h("div", { class: "foot" }, `개설일이 ${monthKo(q.appStart)} 이후라면 개설일을 적어 주세요.`,
+          h("button", { class: "text-btn", text: "개설일 적기", onclick: () => {
+            close();
+            const inp = app.querySelector('input[data-key="openDate"]');
+            inp?.scrollIntoView({ block: "center" });
+            try { inp?.showPicker(); } catch { inp?.focus(); }
+          } })));
+  // 손잡이를 잡고 아래로 내리면 닫힘
+  let y0 = null;
+  sheet.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; const dy = Math.max(0, e.touches[0].clientY - y0); sheet.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
+  document.body.append(back, sheet);
+}
+
 // ---------- 그리기 ----------
 function render() {
   app.replaceChildren();
@@ -260,8 +477,11 @@ function render() {
     return;
   }
   if (monthly) app.append(monthlyScreen());
+  else if (adding?.step === "kind") app.append(kindScreen());
+  else if (adding?.step === "form") { app.append(formScreen()); refreshForm(); }
   else if (tab === "home") app.append(homeScreen());
-  else app.append(placeholder({ assets: "자산", analysis: "분석", settings: "설정" }[tab]));
+  else if (tab === "assets") app.append(assetsScreen());
+  else app.append(placeholder({ analysis: "분석", settings: "설정" }[tab]));
 }
 
 render();
