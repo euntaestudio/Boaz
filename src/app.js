@@ -2,12 +2,12 @@
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
 import { loadState, saveState } from "./store.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value } from "./calc.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.02";
+const VERSION = "0.03";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -36,6 +36,8 @@ const ICON = {
   down: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   open: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+  eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="4" ry="5.5"/><ellipse cx="16" cy="12" rx="4" ry="5.5"/><circle cx="9.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/><circle cx="17.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/></svg>',
+  eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5c1 1.6 2.4 2.5 4 2.5s3-.9 4-2.5"/><path d="M12 12.5c1 1.6 2.4 2.5 4 2.5s3-.9 4-2.5"/></svg>',
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -71,21 +73,131 @@ function tabbar() {
       h("span", { class: "tab" }, h("span", { html: ICON[id] }), h("span", { text: label })))));
 }
 
+// ---------- 탭 화면 머리 (홈·자산·분석·설정 공통) ----------
+// 기준: 제목 줄은 높이 44 고정, 안전 영역 아래 15. 제목·로고는 그 줄의 세로 가운데.
+// 오른쪽 아이콘(+, 눈 등)이 생겨도 줄 높이가 같아서 제목이 움직이지 않음.
+function pageHead(left, right) {
+  return h("div", { class: "page-head" }, h("div", { class: "ph-left" }, left), h("div", { class: "ph-right" }, right || null));
+}
+
+// ---------- 홈 ----------
+let hideAmounts = false;
+try { hideAmounts = localStorage.getItem("boaz.hide") === "1"; } catch {}
+let homeRange = 6; // 6 | 12 | 0(전체)
+const HIDDEN = "••••••";
+const showWon = (n) => (hideAmounts ? HIDDEN : won(n));
+
 function homeScreen() {
   const now = thisMonth();
   const t = totals(state, now);
-  return h("div", { class: "screen tabbed" },
-    h("div", { class: "topbar" }, h("div", { class: "logo", text: "BOAZ" })),
-    t.hasData
-      ? h("div", { class: "home-net" }, h("div", { class: "label", text: "순자산" }), h("div", { class: "num" }, won(t.net), h("small", { text: "원" })))
-      : h("div", { class: "empty", text: "아직 기록한 자산이 없어요. 자산을 추가하면 순자산이 보여요." }),
-    h("div", { class: "home-btn" }, h("button", { class: "big-btn", onclick: () => openMonthly(now) }, h("span", { text: `${monthName(now)} 입력하기` }), h("span", { class: "arrow", text: "→" }))),
-    h("div", { class: "empty", text: "홈 화면은 다음 순서에 시안대로 만들어요." }),
+  const showDebt = !!state.settings?.showDebt;
+  const ch = t.hasData ? change(state, now) : null;
+  const eye = h("button", { class: "icon-btn", "aria-label": hideAmounts ? "금액 보이기" : "금액 숨기기", html: hideAmounts ? ICON.eyeOff : ICON.eye, style: "margin-right:-12px",
+    onclick: () => { hideAmounts = !hideAmounts; try { localStorage.setItem("boaz.hide", hideAmounts ? "1" : "0"); } catch {} render(); } });
+  const head = pageHead(h("span", { class: "logo", text: "BOAZ" }), eye);
+  const btn = h("div", { class: "home-btn" }, h("button", { class: "big-btn", onclick: () => openMonthly(now) }, h("span", { text: `${monthName(now)} 입력하기` }), h("span", { class: "arrow", text: "→" })));
+  if (!t.hasData) {
+    return h("div", { class: "screen tabbed" }, head,
+      h("div", { class: "empty", text: "아직 기록한 자산이 없어요. 자산 탭의 +를 눌러 자산을 추가해 주세요." }),
+      tabbar());
+  }
+  let changeLine = null;
+  if (ch) {
+    const up = ch.diff > 0, down = ch.diff < 0;
+    const pct = ch.pctTenths === null ? "" : ` · ${(Math.abs(ch.pctTenths) / 10).toFixed(1)}%`;
+    const txt = hideAmounts ? HIDDEN : ch.diff === 0 ? `0원${pct}` : `${up ? "▲" : "▼"} ${won(Math.abs(ch.diff))}원${pct}`;
+    changeLine = h("div", { class: "home-change" }, h("span", { class: "lb", text: "저번 달보다\u00A0 " }), h("span", { class: "v" + (up ? " up" : down ? " down" : ""), text: txt }));
+  }
+  const parts = [["생활", t.life, "var(--ink)"], ["노후", t.retire, "var(--brass)"]];
+  const barTotal = Math.max(0, t.life) + Math.max(0, t.retire);
+  return h("div", { class: "screen tabbed" }, head,
+    h("div", { class: "home-label" }, h("span", { text: "순자산" }), h("span", { text: monthDot(now) })),
+    h("div", { class: "home-num" }, showWon(t.net), h("small", { text: " 원" })),
+    changeLine,
+    h("div", { class: "home-rule" }),
+    homeChart(now),
+    h("div", { class: "range" }, [[6, "6개월"], [12, "1년"], [0, "전체"]].map(([v, l]) =>
+      h("button", { class: homeRange === v ? "on" : "", text: l, onclick: () => { homeRange = v; render(); } }))),
+    h("div", { class: "home-split" },
+      barTotal > 0 ? h("div", { class: "bar" }, parts.filter(([, v]) => v > 0).map(([, v, c]) => h("div", { style: `flex:${v};background:${c}` }))) : h("div", { class: "bar" }),
+      h("div", { class: "cols" },
+        parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v", text: showWon(v) }))),
+        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v", text: hideAmounts ? HIDDEN : t.debt > 0 ? won(-t.debt) : "0" })) : null)),
+    btn,
     tabbar());
 }
 
+// 순자산 선 그래프. 달마다 옅은 세로선, 마지막 달에만 점. 길게 누르면 그 달 값.
+function homeChart(now) {
+  const start = appStartMonth(state) || now;
+  const endI = monthIndex(now);
+  // 칸 수는 기간대로 고정 (6개월이면 늘 6칸). 앱 기록 시작 전 달은 빈칸으로 둠. 전체는 최소 6칸.
+  const fromI = homeRange === 0 ? Math.min(monthIndex(start), endI - 5) : endI - homeRange + 1;
+  const rows = monthlyTotals(state, monthString(fromI), now);
+  const n = rows.length;
+  const W = 340, H = 110, PADY = 15;
+  const step = W / n;
+  const xs = rows.map((_, i) => step * (i + 0.5));
+  const vals = rows.map((r) => r.net);
+  const known = vals.filter((v) => v !== null);
+  const lo = Math.min(...known), hi = Math.max(...known);
+  const y = (v) => (hi === lo ? H / 2 : PADY + (H - 2 * PADY) * (1 - (v - lo) / (hi - lo)));
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart");
+  const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+  const dense = n > 12;
+  if (!dense) xs.forEach((x) => add("line", { x1: x, x2: x, y1: 0, y2: H, stroke: "#DAD8D2" }));
+  let d = "", prev = null;
+  rows.forEach((r, i) => {
+    if (r.net === null) { prev = null; return; }
+    const X = xs[i], Y = y(r.net);
+    if (prev === null) d += `M${X.toFixed(1)},${Y.toFixed(1)}`;
+    else { const mx = ((prev[0] + X) / 2).toFixed(1); d += ` C${mx},${prev[1].toFixed(1)} ${mx},${Y.toFixed(1)} ${X.toFixed(1)},${Y.toFixed(1)}`; }
+    prev = [X, Y];
+  });
+  add("path", { d, fill: "none", stroke: "#1C1C1E", "stroke-width": 1.5 });
+  const last = rows[n - 1];
+  if (last.net !== null) add("circle", { cx: xs[n - 1], cy: y(last.net), r: 4, fill: "#A68A5B" });
+  // 길게 누르기
+  const guide = add("line", { y1: 0, y2: H, stroke: "#8A8883", "stroke-dasharray": "3 3", visibility: "hidden" });
+  const dot = add("circle", { r: 4, fill: "#1C1C1E", visibility: "hidden" });
+  const tip = h("div", { class: "chart-tip hidden" });
+  const wrap = h("div", { class: "chart-wrap" }, svg, tip);
+  // 달 글씨: 6개 이하가 되게 건너뜀
+  const every = Math.ceil(n / 6);
+  const labels = h("div", { class: "chart-months" }, rows.map((r, i) => {
+    const show = (n - 1 - i) % every === 0;
+    const lb = r.month.slice(5) === "01" || i === 0 && r.month.slice(0, 4) !== now.slice(0, 4) ? `${r.month.slice(2, 4)}.${Number(r.month.slice(5))}월` : `${Number(r.month.slice(5))}월`;
+    return h("span", { text: show ? lb : "" });
+  }));
+  let timer = null, active = false;
+  const pick = (clientX) => {
+    const rect = svg.getBoundingClientRect();
+    const rx = ((clientX - rect.left) / rect.width) * W;
+    let i = Math.min(n - 1, Math.max(0, Math.floor(rx / step)));
+    const r = rows[i];
+    if (r.net === null) { guide.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.classList.add("hidden"); return; }
+    guide.setAttribute("x1", xs[i]); guide.setAttribute("x2", xs[i]); guide.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", xs[i]); dot.setAttribute("cy", y(r.net)); dot.setAttribute("visibility", "visible");
+    tip.textContent = `${monthDot(r.month)} · ${showWon(r.net)} 원`;
+    tip.classList.remove("hidden");
+    const px = (xs[i] / W) * rect.width;
+    const tw = tip.offsetWidth;
+    tip.style.left = `${Math.min(Math.max(0, px - tw / 2), rect.width - tw)}px`;
+  };
+  const end = () => { clearTimeout(timer); active = false; guide.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.classList.add("hidden"); };
+  wrap.addEventListener("touchstart", (e) => { const x = e.touches[0].clientX; timer = setTimeout(() => { active = true; pick(x); }, 300); }, { passive: true });
+  wrap.addEventListener("touchmove", (e) => { if (active) { e.preventDefault(); pick(e.touches[0].clientX); } else clearTimeout(timer); }, { passive: false });
+  wrap.addEventListener("touchend", end); wrap.addEventListener("touchcancel", end);
+  wrap.addEventListener("mousedown", (e) => { active = true; pick(e.clientX); });
+  wrap.addEventListener("mousemove", (e) => { if (active) pick(e.clientX); });
+  window.addEventListener("mouseup", () => { if (active) end(); });
+  return h("div", { class: "home-chart" }, wrap, labels);
+}
+
 function placeholder(title) {
-  return h("div", { class: "screen tabbed" }, h("div", { class: "topbar" }), h("div", { class: "title", text: title }), h("div", { class: "empty", text: "다음 순서에 만들어요." }), tabbar());
+  return h("div", { class: "screen tabbed" }, pageHead(h("span", { class: "t", text: title })), h("div", { class: "empty", text: "다음 순서에 만들어요." }), tabbar());
 }
 
 // ---------- 매달 입력 ----------
@@ -266,8 +378,7 @@ function assetsScreen() {
   const groups = visibleGroups().map((g) => ({ g, kinds: state.kinds.filter((k) => k.group === g).map((k) => ({ k, assets: state.assets.filter((a) => a.kindId === k.id && value(a, now) !== null) })).filter((x) => x.assets.length) })).filter((x) => x.kinds.length);
   let no = 0;
   return h("div", { class: "screen tabbed" },
-    h("div", { class: "page-head" },
-      h("div", { style: "display:flex;align-items:baseline" }, h("span", { class: "t", text: "자산" }), h("span", { class: "tabs" }, h("span", { class: "on", text: "목록" }))),
+    pageHead([h("span", { class: "t", text: "자산" }), h("span", { class: "tabs" }, h("span", { class: "on", text: "목록" }))],
       h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: openAdd, style: "margin-right:-11px" })),
     groups.length === 0 ? h("div", { class: "empty", text: "아직 추가한 자산이 없어요. 오른쪽 위 +를 눌러 추가해 주세요." }) : null,
     groups.map(({ g, kinds }) => h("section", { class: "list-group" },
