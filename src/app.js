@@ -8,7 +8,7 @@ import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, mont
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.07";
+const VERSION = "0.08";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -42,6 +42,7 @@ const ICON = {
   info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>',
   prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
   next2: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+  chev: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -80,8 +81,12 @@ function tabbar() {
 // ---------- 탭 화면 머리 (홈·자산·분석·설정 공통) ----------
 // 기준: 제목 줄은 높이 44 고정, 안전 영역 아래 15. 제목·로고는 그 줄의 세로 가운데.
 // 오른쪽 아이콘(+, 눈 등)이 생겨도 줄 높이가 같아서 제목이 움직이지 않음.
-function pageHead(left, right) {
-  return h("div", { class: "page-head" }, h("div", { class: "ph-left" }, left), h("div", { class: "ph-right" }, right || null));
+// 맨 위 버튼 줄(뒤로·편집·+·눈)과 그 아래 제목 줄. 버튼이 없어도 버튼 줄 자리를 비워 두어 제목은 늘 같은 자리.
+function pageHead(title, right, left) {
+  return [
+    h("div", { class: "page-bar" }, h("div", { class: "pb-left" }, left || null), h("div", { class: "pb-right" }, right || null)),
+    h("div", { class: "page-head" }, h("div", { class: "ph-left" }, title)),
+  ];
 }
 
 // ---------- 홈 ----------
@@ -221,7 +226,7 @@ function openDatePicker(value, max, done) {
     const [y, m] = ym(view);
     if (mode === "days") {
       body.append(h("div", { class: "cal-head" },
-        h("button", { class: "cal-title", onclick: () => { mode = "months"; draw(); } }, `${y}년 ${m}월`, h("span", { html: ICON.down })),
+        h("button", { class: "cal-title", onclick: () => { mode = "months"; draw(); } }, `${y}년 ${m}월`, h("span", { class: "chev", html: ICON.chev })),
         h("div", { class: "cal-nav" },
           h("button", { class: "icon-btn", "aria-label": "이전 달", html: ICON.prev, onclick: () => shift(-1) }),
           h("button", { class: "icon-btn", "aria-label": "다음 달", html: ICON.next2, disabled: !!(maxYm && view >= maxYm), onclick: () => shift(1) }))));
@@ -239,7 +244,7 @@ function openDatePicker(value, max, done) {
       body.append(h("div", { class: "cal-grid" }, cells));
     } else {
       body.append(h("div", { class: "cal-head" },
-        h("button", { class: "cal-title", onclick: () => { mode = "days"; draw(); } }, `${y}년`, h("span", { class: "up", html: ICON.down })),
+        h("button", { class: "cal-title", onclick: () => { mode = "days"; draw(); } }, `${y}년`, h("span", { class: "chev up", html: ICON.chev })),
         h("div", { class: "cal-nav" },
           h("button", { class: "icon-btn", "aria-label": "이전 해", html: ICON.prev, onclick: () => { view = `${y - 1}-${pad(m)}`; draw(); } }),
           h("button", { class: "icon-btn", "aria-label": "다음 해", html: ICON.next2, disabled: !!(maxYm && `${y + 1}-01` > maxYm), onclick: () => { view = `${y + 1}-${pad(maxYm && `${y + 1}-${pad(m)}` > maxYm ? Number(maxYm.slice(5)) : m)}`; draw(); } }))));
@@ -525,7 +530,7 @@ function monthlyScreen() {
   return h("div", { class: "screen with-save" },
     h("div", { class: "topbar" },
       h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveMonthly }),
-      h("label", { class: "month-pick" }, monthDot(month), h("span", { html: ICON.down }), select)),
+      h("label", { class: "month-pick" }, monthDot(month), h("span", { class: "chev", html: ICON.chev }), select)),
     h("div", { class: "title", text: `${monthName(month)} 입력` }),
     h("div", { class: "desc" }, "총액은 지금 금액을, 증감은 저번 달보다 늘거나 줄어든 만큼을 넣어요. 비워 두면 저번 달 금액을 이어 써요. 매달 같은 날 잔액을 적으면 변화가 정확해요.",
       h("button", { class: "desc-link", text: "알림 설정 ›", onclick: () => { monthly = null; tab = "settings"; render(); } })),
@@ -669,7 +674,7 @@ function assetsScreen() {
   let no = 0;
   return h("div", { class: "screen tabbed" },
     pageHead([h("span", { class: "t", text: "자산" }), h("span", { class: "tabs" }, h("span", { class: "on", text: "목록" }))],
-      h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: openAdd, style: "margin-right:-11px" })),
+      h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: openAdd })),
     groups.length === 0 ? h("div", { class: "empty", text: "아직 추가한 자산이 없어요. 오른쪽 위 +를 눌러 추가해 주세요." }) : null,
     groups.map(({ g, kinds }) => h("section", { class: "list-group" },
       h("div", { class: "group-head" },
@@ -712,24 +717,23 @@ function detailScreen() {
   for (let i = monthIndex(now); i >= monthIndex(a.startMonth); i--) {
     const m = monthString(i), v = value(a, m);
     if (!v) continue;
-    const tag = v.carried ? "이어 씀" : filled.has(m) ? "채움" : null;
-    rows.push(h("div", { class: "mrow" + (tag ? " soft" : "") },
+    const tag = !v.carried && filled.has(m) ? "채움" : null;
+    rows.push(h("div", { class: "mrow" + (tag || v.carried ? " soft" : "") },
       h("span", { class: "m" }, monthDot(m), tag ? h("small", { text: tag }) : null),
-      h("span", { class: "amt" }, hideAmounts ? HIDDEN : won(v.value), unit("u15"))));
+      v.carried ? h("span", { class: "amt dash", text: "-" }) : h("span", { class: "amt" }, hideAmounts ? HIDDEN : won(v.value), unit("u15"))));
   }
   const showVal = cur ? (hideAmounts ? HIDDEN : won(cur.value)) : "-";
   return h("div", { class: "screen" },
-    h("div", { class: "topbar" },
-      h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: () => { detail = null; render(); } }),
-      h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) })),
-    h("div", { class: "label-top", text: `${kind.name} · ${GROUP_NAME[kind.group]}` }),
-    h("div", { class: "detail-name" }, h("span", { text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })),
+    pageHead([h("span", { class: "t", text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })],
+      h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) }),
+      h("button", { class: "back-link", "aria-label": "자산으로 돌아가기", onclick: () => { detail = null; render(); } }, h("span", { html: ICON.back }), h("span", { text: "자산" }))),
+    h("div", { class: "detail-label", text: `${kind.name} · ${GROUP_NAME[kind.group]}` }),
     h("div", { class: "detail-num" }, kind.group === "debt" && cur && !hideAmounts ? won(-cur.value) : showVal, h("small", { text: " 원" })),
     changeLine,
     h("section", { class: "group", style: "margin-top:40px" },
       h("div", { class: "group-head" }, h("span", { class: "group-no", text: "01" }), h("span", { class: "group-name", text: "달별 기록" })),
       rows),
-    h("p", { class: "gnote", text: "달별 금액은 매달 입력에서 고쳐요. 이어 씀은 그달을 적지 않아 저번 달 금액을 이어 쓴 달이에요." }),
+    h("p", { class: "gnote", text: "달별 금액은 매달 입력에서 고쳐요. '-'는 적지 않은 달이에요. 그달은 저번 달 금액으로 계산해요." }),
     h("div", { style: "height:40px" }));
 }
 
@@ -983,6 +987,6 @@ function render() {
 }
 
 render();
-setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 1300);
+setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 1500);
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
