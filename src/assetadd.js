@@ -119,3 +119,42 @@ export function addAsset(state, form, thisMonth, kind, choice, newId) {
   validateState(next);
   return next;
 }
+
+// 계좌 정보 편집: 이름·개설일·양식 칸·금융사·메모만 바꾼다. 금액 기록·시작 달·처음 기록 방식은 건드리지 않는다.
+export function updateAsset(state, id, form, thisMonth) {
+  const i = state.assets.findIndex((a) => a.id === id);
+  if (i < 0) throw new Error("자산 없음");
+  const old = state.assets[i];
+  const kind = state.kinds.find((k) => k.id === old.kindId);
+  const errors = checkForm({ ...form, amount: "0" }, thisMonth, kind);
+  if (Object.keys(errors).length) throw new Error(`입력 오류: ${Object.keys(errors).join(", ")}`);
+  const next = { ...old, name: form.name.trim(), openDate: form.openDate || null, company: form.company?.trim() || null, memo: form.memo?.trim() || null };
+  for (const f of TEMPLATE_FIELDS[kind.template] || []) {
+    const v = form[f];
+    const parsed = !v ? null : ["monthly", "expected", "initialLoan"].includes(f) ? parseAmountText(v) : f === "payDay" ? Number(v) : v;
+    if (f === "initialLoan") next.initialLoan = parsed;
+    else if (parsed === null) delete next[f];
+    else next[f] = parsed;
+  }
+  const out = { ...state, assets: state.assets.map((a, j) => (j === i ? next : a)) };
+  validateState(out);
+  return out;
+}
+
+// 삭제: 잘못 만든 자산을 기록째 없앤다 (되돌릴 수 없음)
+export function deleteAsset(state, id) {
+  if (!state.assets.some((a) => a.id === id)) throw new Error("자산 없음");
+  const out = { ...state, assets: state.assets.filter((a) => a.id !== id) };
+  validateState(out);
+  return out;
+}
+
+// 편집 창에 채울 값 (저장된 값 → 입력 칸 글자)
+export function formFromAsset(a) {
+  const g = (v) => (v === null || v === undefined ? "" : String(v));
+  const w = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : "");
+  return {
+    name: a.name, openDate: g(a.openDate), purpose: g(a.purpose), maturity: g(a.maturity), monthly: w(a.monthly), payDay: g(a.payDay),
+    rate: g(a.rate), expected: w(a.expected), initialLoan: w(a.initialLoan), company: g(a.company), memo: g(a.memo),
+  };
+}

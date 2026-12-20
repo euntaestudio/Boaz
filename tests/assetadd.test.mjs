@@ -93,3 +93,25 @@ test("입력 검사", () => {
   assert.equal(checkForm(form({ rate: "3.555" }), "2026-12", k).rate, "invalid");
   assert.equal(checkForm(form({ monthly: "1.5" }), "2026-12", k).monthly, "invalid");
 });
+
+import { updateAsset, deleteAsset, formFromAsset } from "../src/assetadd.js";
+test("계좌 정보 편집: 기록은 그대로, 칸만 바뀜", () => {
+  const s0 = base();
+  const s = addAsset(s0, form({ openDate: "2026-03-15" }), "2026-12", kind(s0, "k-savings"), "fill", "a1");
+  const a = s.assets[1];
+  const f = { ...formFromAsset(a), name: "청약", monthly: "150,000", memo: "집", rate: "" };
+  const n = updateAsset(s, "a1", f, "2026-12");
+  const b = n.assets[1];
+  assert.equal(b.name, "청약"); assert.equal(b.monthly, 150000); assert.equal(b.memo, "집");
+  assert.deepEqual(b.records, a.records); assert.equal(b.startMonth, a.startMonth); assert.equal(b.history, "filled");
+  for (const m of ["2026-06", "2026-11", "2026-12"]) assert.deepEqual(totals(n, m), totals(s, m));
+  assert.deepEqual(change(n, "2026-12"), change(s, "2026-12"));
+  assert.throws(() => updateAsset(s, "a1", { ...f, name: " " }, "2026-12"));
+  assert.equal(formFromAsset(a).monthly, "100,000");
+});
+test("삭제", () => {
+  const s0 = base();
+  const s = addAsset(s0, form({ openDate: "2026-12-01" }), "2026-12", kind(s0, "k-savings"), null, "a1");
+  const n = deleteAsset(s, "a1");
+  assert.equal(n.assets.length, 1); assert.deepEqual(totals(n, "2026-12"), totals(s0, "2026-12"));
+});

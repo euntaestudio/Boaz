@@ -3,12 +3,12 @@
 import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals } from "./calc.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.05";
+const VERSION = "0.06";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -39,6 +39,7 @@ const ICON = {
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="4" ry="5.5"/><ellipse cx="16" cy="12" rx="4" ry="5.5"/><circle cx="9.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/><circle cx="17.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3M12.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3"/><path stroke-width="1.1" d="M5.3 13.6c-.5.3-1.2.5-1.9.5M7 14.9c-.3.6-.8 1.1-1.4 1.5M9 15.2c0 .7-.2 1.3-.5 1.9M18.7 13.6c.5.3 1.2.5 1.9.5M17 14.9c.3.6.8 1.1 1.4 1.5M15 15.2c0 .7.2 1.3.5 1.9"/></svg>',
+  info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>',
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -622,12 +623,83 @@ function assetsScreen() {
           : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + value(a, now).value, 0)), unit("u12"))),
         assets.map((a) => {
           const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateDot(a.maturity)}` : null;
-          return h("div", { class: "item" },
+          return h("button", { class: "item", onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
             h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
         }),
       ]))),
     tabbar());
+}
+
+// ---------- 자산 상세 ----------
+let detail = null; // { id }
+
+function detailScreen() {
+  const a = state.assets.find((x) => x.id === detail.id);
+  if (!a) { detail = null; return assetsScreen(); }
+  const kind = state.kinds.find((k) => k.id === a.kindId);
+  const now = thisMonth();
+  const cur = value(a, now), prev = value(a, prevMonth(now));
+  let changeLine = null;
+  const newHere = a.history === "now" && !prev;
+  if (cur && prev && !newHere && !hideAmounts) {
+    const diff = cur.value - prev.value;
+    const pct = prev.value === 0 ? "" : ` · ${(Math.abs(roundTenths(diff, Math.abs(prev.value))) / 10).toFixed(1)}%`;
+    changeLine = h("div", { class: "home-change" }, h("span", { class: "lb", text: "저번 달보다\u00A0 " }),
+      h("span", { class: "v" + (diff > 0 ? " up" : diff < 0 ? " down" : ""), text: diff === 0 ? `0원${pct}` : `${diff > 0 ? "▲" : "▼"} ${won(Math.abs(diff))}원${pct}` }));
+  }
+  // 달별 기록: 이번 달부터 시작 달까지. 적은 달은 먹색, 이어 쓴 달·채운 달은 회색
+  const filled = new Set(a.filledMonths || []);
+  const rows = [];
+  for (let i = monthIndex(now); i >= monthIndex(a.startMonth); i--) {
+    const m = monthString(i), v = value(a, m);
+    if (!v) continue;
+    const tag = v.carried ? "이어 씀" : filled.has(m) ? "채움" : null;
+    rows.push(h("div", { class: "mrow" + (tag ? " soft" : "") },
+      h("span", { class: "m" }, monthDot(m), tag ? h("small", { text: tag }) : null),
+      h("span", { class: "amt" }, hideAmounts ? HIDDEN : won(v.value), unit("u15"))));
+  }
+  const showVal = cur ? (hideAmounts ? HIDDEN : won(cur.value)) : "-";
+  return h("div", { class: "screen" },
+    h("div", { class: "topbar" },
+      h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: () => { detail = null; render(); } }),
+      h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) })),
+    h("div", { class: "label-top", text: `${kind.name} · ${GROUP_NAME[kind.group]}` }),
+    h("div", { class: "detail-name" }, h("span", { text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })),
+    h("div", { class: "detail-num" }, kind.group === "debt" && cur && !hideAmounts ? won(-cur.value) : showVal, h("small", { text: " 원" })),
+    changeLine,
+    h("section", { class: "group", style: "margin-top:40px" },
+      h("div", { class: "group-head" }, h("span", { class: "group-no", text: "01" }), h("span", { class: "group-name", text: "달별 기록" })),
+      rows),
+    h("p", { class: "gnote", text: "달별 금액은 매달 입력에서 고쳐요. 이어 씀은 그달을 적지 않아 저번 달 금액을 이어 쓴 달이에요." }),
+    h("div", { style: "height:40px" }));
+}
+
+function openEdit(a) {
+  adding = { step: "form", kindId: a.kindId, form: formFromAsset(a), touched: {}, editId: a.id };
+  detail = null; render(); window.scrollTo(0, 0);
+}
+
+const INFO_LABEL = { company: "금융사", openDate: "개설일", maturity: "만기일", startMonth: "시작 달", purpose: "용도", monthly: "월 납입액", payDay: "납입일", rate: "금리", expected: "만기 예상 수령액", initialLoan: "처음 빌린 금액", memo: "메모" };
+function openInfo(a) {
+  const kind = state.kinds.find((k) => k.id === a.kindId);
+  const debt = kind.group === "debt";
+  const keys = ["company", "openDate", ...(TEMPLATE_FIELDS[kind.template] || []).filter((f) => f === "maturity"), "startMonth",
+    ...(TEMPLATE_FIELDS[kind.template] || []).filter((f) => f !== "maturity"), "memo"];
+  const show = (k) => {
+    const v = a[k];
+    if (v === null || v === undefined || v === "") return h("span", { text: "-" });
+    if (["monthly", "expected", "initialLoan"].includes(k)) return h("span", {}, hideAmounts ? HIDDEN : won(v), unit("u15"));
+    if (k === "openDate" || k === "maturity") return h("span", { text: dateDot(v) });
+    if (k === "startMonth") return h("span", { text: monthDot(v) });
+    if (k === "payDay") return h("span", { text: `매달 ${v}일` });
+    if (k === "rate") return h("span", { text: `${v}%` });
+    return h("span", { text: String(v) });
+  };
+  const close = openSheet((close) => [
+    h("div", { class: "info-head" }, h("span", { text: "계좌 정보" }), h("button", { class: "head-text", text: "편집", onclick: () => { close(); openEdit(a); } })),
+    keys.map((k) => h("div", { class: "info-row" }, h("span", { class: "k", text: k === "monthly" && debt ? "월 상환액" : k === "payDay" && debt ? "상환일" : INFO_LABEL[k] }), show(k))),
+  ]);
 }
 
 // ---------- 자산 추가 ----------
@@ -701,9 +773,9 @@ function formScreen() {
       });
       field = h("div", { class: "field" }, input, unitText ? h("span", { class: "u18", text: unitText }) : null);
     }
-    const r = h("div", { class: "frow" + (def.note ? " has-note" : ""), "data-row": key },
+    const r = h("div", { class: "frow" + (def.note && !(adding.editId && key === "openDate") ? " has-note" : ""), "data-row": key },
       h("div", { class: "line" }, h("span", { class: "lb", text: label }), field),
-      def.note ? h("div", { class: "note", text: def.note, "data-default": def.note }) : note);
+      def.note && !(adding.editId && key === "openDate") ? h("div", { class: "note", text: def.note, "data-default": def.note }) : note);
     return r;
   };
   const section = (no, title, keys, optional) => keys.length ? h("section", { class: "group" },
@@ -713,19 +785,20 @@ function formScreen() {
   return h("div", { class: "screen with-save" },
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
     h("div", { class: "label-top", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
-    h("div", { class: "title", text: `${kind.name} 추가` }),
-    h("div", { class: "desc", text: `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
-    section("01", "기본 정보", ["name", "amount", "openDate"], false),
+    h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),
+    h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
+    section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "더 적기", ["company", "memo"], true),
     h("div", { style: "height:40px" }),
-    h("div", { class: "save-wrap" }, h("button", { class: "big-btn", disabled: true, onclick: saveAsset }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
+    adding.editId ? h("div", { style: "margin:25px 25px 0" }, h("button", { class: "text-btn danger", text: "삭제", onclick: removeAsset })) : null,
+    h("div", { class: "save-wrap" }, h("button", { class: "big-btn", disabled: true, onclick: adding.editId ? saveEdit : saveAsset }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
 }
 
 // 입력할 때마다: 틀린 칸 아래 안내, 저장 버튼 켜고 끄기 (다시 그리지 않아 키보드가 닫히지 않게)
 function refreshForm() {
   const kind = state.kinds.find((k) => k.id === adding.kindId);
-  const errors = checkForm(adding.form, thisMonth(), kind);
+  const errors = checkForm(adding.editId ? { ...adding.form, amount: "0" } : adding.form, thisMonth(), kind);
   for (const r of app.querySelectorAll("[data-row]")) {
     const key = r.dataset.row;
     const note = r.querySelector(".note");
@@ -738,13 +811,32 @@ function refreshForm() {
 }
 
 async function leaveForm() {
-  const typed = Object.values(adding.form).some((v) => v);
+  const typed = adding.editId ? Object.keys(adding.touched).length > 0 : Object.values(adding.form).some((v) => v);
   if (typed) {
     const ok = await ask("저장하지 않고 나갈까요?", "적은 내용은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
     if (!ok) return;
   }
-  adding = { step: "kind" };
+  if (adding.editId) { detail = { id: adding.editId }; adding = null; }
+  else adding = { step: "kind" };
   render();
+}
+
+function saveEdit() {
+  try {
+    const next = updateAsset(state, adding.editId, adding.form, thisMonth());
+    saveState(next, storage);
+    state = next;
+  } catch { ask("저장하지 못했어요.", "기존 기록은 그대로예요. 다시 시도해 주세요.", [{ label: "확인", value: true, primary: true }]); return; }
+  detail = { id: adding.editId }; adding = null; render(); window.scrollTo(0, 0); toast("계좌 정보를 저장했어요.");
+}
+
+async function removeAsset() {
+  const a = state.assets.find((x) => x.id === adding.editId);
+  const ok = await ask(`${a.name}을(를) 삭제할까요?`, "이 자산의 모든 달 기록이 함께 지워지고, 되돌릴 수 없어요. 만기·해지로 끝난 자산은 삭제 대신 정리를 쓰게 될 거예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
+  if (!ok) return;
+  try { const next = deleteAsset(state, a.id); saveState(next, storage); state = next; }
+  catch { ask("삭제하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  adding = null; detail = null; tab = "assets"; render(); window.scrollTo(0, 0); toast("삭제했어요.");
 }
 
 const newId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -820,6 +912,7 @@ function render() {
   }
   if (monthly) app.append(monthlyScreen());
   else if (adding?.step === "kind") app.append(kindScreen());
+  else if (detail) app.append(detailScreen());
   else if (adding?.step === "form") { app.append(formScreen()); refreshForm(); }
   else if (tab === "home") app.append(homeScreen());
   else if (tab === "assets") app.append(assetsScreen());
