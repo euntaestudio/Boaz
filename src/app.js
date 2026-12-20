@@ -8,7 +8,7 @@ import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, mont
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.04";
+const VERSION = "0.05";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -222,20 +222,24 @@ function sgroup(no, title, rows) {
     h("div", { class: "group-head" }, h("span", { class: "group-no", text: no }), h("span", { class: "group-name", text: title })), rows);
 }
 
+// 묶음·순서·문구는 Weighly 설정을 기준으로 한다 (기록 · 알림 · 보안 · 데이터 · 앱)
 function settingsScreen() {
   const st = state.settings || {};
   const hasBefore = (() => { try { return storage.getItem(KEEP_BEFORE) !== null; } catch { return false; } })();
   return h("div", { class: "screen tabbed" },
     pageHead(h("span", { class: "t", text: "설정" })),
-    sgroup("01", "알림", [
+    sgroup("01", "기록", [
+      srow("부채 보이기", "대출처럼 갚아야 할 금액을 순자산에서 빼요.", sw(!!st.showDebt, "부채 보이기", toggleDebt)),
+    ]),
+    sgroup("02", "알림", [
       srow("매달 입력 알림", "아이폰 앱 버전에서 지원할 예정이에요.", sw(false, "매달 입력 알림", null, true)),
       srow("백업 알림", "마지막 백업 후 30일이 지나면 알려 줘요.", sw(st.bkNag !== false, "백업 알림", () => { saveSettings({ bkNag: st.bkNag === false }); render(); })),
     ]),
-    sgroup("02", "화면", [
-      srow("부채 보이기", "대출처럼 갚아야 할 금액을 순자산에서 빼요.", sw(!!st.showDebt, "부채 보이기", toggleDebt)),
+    sgroup("03", "보안", [
+      srow("앱 잠금", "아이폰 앱 버전에서 지원할 예정이에요.", sw(false, "앱 잠금", null, true)),
       srow("금액 숨기기", null, sw(hideAmounts, "금액 숨기기", () => { hideAmounts = !hideAmounts; try { localStorage.setItem("boaz.hide", hideAmounts ? "1" : "0"); } catch {} render(); })),
     ]),
-    sgroup("03", "데이터", [
+    sgroup("04", "데이터", [
       srow("엑셀로 내보내기", null, undefined, { onclick: exportCsv }),
       srow("백업 파일 만들기", st.lastBackup ? `마지막 백업 ${dateKo(st.lastBackup)}` : null, undefined, { onclick: exportBackup }),
       srow("백업 불러오기", null, undefined, { onclick: openImport }),
@@ -243,13 +247,25 @@ function settingsScreen() {
       srow("모든 기록 지우기", null, null, { onclick: clearAll, danger: true }),
     ]),
     h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
-    sgroup("04", "앱", [
-      srow("버전", null, h("span", { class: "sval", text: `ver ${VERSION}` })),
-      srow("문의하기", null, undefined, { onclick: () => { location.href = "mailto:euntaestudio@gmail.com?subject=" + encodeURIComponent("보아스 문의"); } }),
+    sgroup("05", "앱", [
+      srow("버전", null, h("span", { class: "sval ver" }, h("img", { src: "icons/icon-180.png", width: 28, height: 28, alt: "" }), `보아스 ver ${VERSION}`)),
+      srow("평가하기", "앱스토어에 출시하면 열려요.", null),
+      srow("문의하기", null, undefined, { onclick: openContact }),
       srow("오픈소스 라이선스", null, undefined, { onclick: openLicenses }),
     ]),
     h("p", { class: "copy", text: "© 2026 euntae studio. All rights reserved." }),
     tabbar());
+}
+
+function openContact() {
+  const addr = "euntaestudio@gmail.com";
+  openSheet(() => [
+    h("div", { class: "q", text: "문의하기" }),
+    h("p", { class: "sdesc", text: "문의, 오류 제보, 기능 제안을 보내 주세요." }),
+    h("div", { class: "addr" }, h("span", { class: "sel", text: addr }),
+      h("button", { class: "text-btn", text: "복사", onclick: async () => { try { await navigator.clipboard.writeText(addr); toast("복사했어요."); } catch { toast("복사하지 못했어요. 주소를 길게 눌러 복사해 주세요."); } } })),
+    h("a", { class: "big-btn", href: `mailto:${addr}?subject=${encodeURIComponent("보아스 문의")}`, style: "text-decoration:none" }, h("span", { text: "메일 보내기" }), h("span", { class: "arrow", text: "→" })),
+  ]);
 }
 
 async function toggleDebt() {
