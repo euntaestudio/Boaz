@@ -117,7 +117,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .empty { margin: 40px 25px 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 
 /* 자산 목록 */
-.page-head { padding: calc(env(safe-area-inset-top) + 15px) 25px 0; height: calc(env(safe-area-inset-top) + 59px); display: flex; justify-content: space-between; align-items: center; }
+.page-head { padding: calc(env(safe-area-inset-top) + 15px) 25px 0; height: calc(env(safe-area-inset-top) + 60px); display: flex; justify-content: space-between; align-items: center; }
 .page-head .ph-left { display: flex; align-items: baseline; }
 .page-head .ph-right { display: flex; align-items: center; }
 .page-head .t { font-size: 28px; font-weight: 600; line-height: 1.2; }
@@ -166,6 +166,29 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .choice .d + .d { margin-top: 5px; }
 .sheet .foot { padding-top: 15px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 
+/* 설정 */
+.srow { width: 100%; min-height: 70px; padding: 12.5px 0; display: flex; align-items: center; justify-content: space-between; gap: 15px; border-bottom: 1px solid var(--line); text-align: left; }
+.srow .lbl { display: flex; flex-direction: column; gap: 5px; font-size: 15px; line-height: 1.2; }
+.srow .lbl .small { font-size: 12px; font-weight: 500; color: var(--gray); }
+.srow .sval { font-size: 15px; line-height: 1.2; color: var(--gray); font-variant-numeric: tabular-nums; }
+.srow.danger .lbl { color: var(--burgundy); }
+.sw { width: 51px; height: 31px; flex: none; border-radius: 16px; position: relative; background: var(--line); transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .2s; }
+.sw[aria-pressed="true"] { background: var(--ink); }
+.sw[aria-pressed="true"]::after { left: 22px; }
+.sw:disabled { opacity: .45; }
+.gnote { margin: 15px 25px 0; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
+.copy { margin: 40px 25px 25px; text-align: center; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.sheet .sdesc { margin: 15px 0 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
+.sheet .q + .sdesc { margin-top: 15px; }
+.sheet .q { border-bottom: 0; padding-bottom: 0; margin-top: 25px; }
+.sheet textarea { margin-top: 15px; width: 100%; height: 120px; padding: 12px; border: 0; border-bottom: 1.5px solid var(--ink); background: var(--field); font: inherit; font-size: 16px; line-height: 1.5; color: var(--ink); resize: none; user-select: text; -webkit-user-select: text; }
+.sheet .big-btn { margin-top: 15px; }
+.sheet .err { margin: 10px 0 0; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--burgundy); }
+.line-btn { margin-top: 25px; width: 100%; height: 45px; border: 1px solid var(--ink); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.text-btn.center { align-self: center; margin-top: 10px; }
+.exbox { display: flex; flex-direction: column; }
+
 /* 팝업 */
 .backdrop { position: fixed; inset: 0; background: rgba(28,28,30,0.45); display: flex; align-items: center; justify-content: center; padding: 25px; z-index: 50; }
 .dialog { width: 100%; max-width: 340px; background: var(--bg); padding: 25px; }
@@ -174,6 +197,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .dialog .btns { margin-top: 25px; display: flex; gap: 10px; }
 .dialog .btns button { flex: 1; height: 45px; font-size: 15px; font-weight: 600; line-height: 1.2; border: 1px solid var(--ink); }
 .dialog .btns button.primary { background: var(--ink); color: var(--bg); }
+.dialog .btns button.danger { background: var(--burgundy); border-color: var(--burgundy); color: var(--bg); }
 .toast { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); background: var(--ink); color: var(--bg); padding: 15px 20px; font-size: 15px; line-height: 1.5; text-align: center; max-width: 300px; z-index: 60; }
 
 /* 시작 화면 */
@@ -184,9 +208,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 </head>
 <body>
 <div id="splash" class="splash" aria-hidden="true">
-  <svg width="90" height="90" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="#F2F1EE"/><path d="M26 74H32V88H52V74H58V106H26Z" fill="#1C1C1E" stroke="#1C1C1E" stroke-width="4" stroke-linejoin="round"/><circle cx="90" cy="90" r="18" fill="#B3B1AB"/><path d="M122 106L154 106L138 74Z" fill="#8A8883" stroke="#8A8883" stroke-width="4" stroke-linejoin="round"/></svg>
+  <svg width="68" height="20" viewBox="22 70 136 40"><rect width="180" height="180" rx="40" fill="#F2F1EE"/><path d="M26 74H32V88H52V74H58V106H26Z" fill="#1C1C1E" stroke="#1C1C1E" stroke-width="4" stroke-linejoin="round"/><circle cx="90" cy="90" r="18" fill="#B3B1AB"/><path d="M122 106L154 106L138 74Z" fill="#8A8883" stroke="#8A8883" stroke-width="4" stroke-linejoin="round"/></svg>
   <div class="name">BOAZ</div>
-  <div class="by">euntae studio · ver 0.03</div>
+  <div class="by">euntae studio · ver 0.04</div>
 </div>
 <main id="app"></main>
 <script type="module" src="src/app.js"></script>

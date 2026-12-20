@@ -1,13 +1,14 @@
 // Boaz 앱 (ver 0.01): 앱 틀 + 매달 입력
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
-import { loadState, saveState } from "./store.js";
+import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
+import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.03";
+const VERSION = "0.04";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -37,7 +38,7 @@ const ICON = {
   open: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="4" ry="5.5"/><ellipse cx="16" cy="12" rx="4" ry="5.5"/><circle cx="9.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/><circle cx="17.3" cy="13.3" r="2" fill="#1C1C1E" stroke="none"/></svg>',
-  eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5c1 1.6 2.4 2.5 4 2.5s3-.9 4-2.5"/><path d="M12 12.5c1 1.6 2.4 2.5 4 2.5s3-.9 4-2.5"/></svg>',
+  eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3M12.5 12c1 2.2 2.2 3.3 3.5 3.3s2.5-1.1 3.5-3.3"/><path stroke-width="1.1" d="M5.3 13.6c-.5.3-1.2.5-1.9.5M7 14.9c-.3.6-.8 1.1-1.4 1.5M9 15.2c0 .7-.2 1.3-.5 1.9M18.7 13.6c.5.3 1.2.5 1.9.5M17 14.9c.3.6.8 1.1 1.4 1.5M15 15.2c0 .7.2 1.3.5 1.9"/></svg>',
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   closed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -60,7 +61,7 @@ function ask(title, body, buttons) {
       h("div", { class: "dialog" },
         h("h2", { text: title }),
         body ? h("p", { text: body }) : null,
-        h("div", { class: "btns" }, buttons.map((b) => h("button", { class: b.primary ? "primary" : "", text: b.label, onclick: () => close(b.value) })))));
+        h("div", { class: "btns" }, buttons.map((b) => h("button", { class: b.danger ? "danger" : b.primary ? "primary" : "", text: b.label, onclick: () => close(b.value) })))));
     document.body.append(back);
   });
 }
@@ -84,7 +85,7 @@ function pageHead(left, right) {
 let hideAmounts = false;
 try { hideAmounts = localStorage.getItem("boaz.hide") === "1"; } catch {}
 let homeRange = 6; // 6 | 12 | 0(전체)
-const HIDDEN = "••••••";
+const HIDDEN = "••,•••,•••"; // Weighly처럼 숫자 모양을 남긴 가림 (자릿수는 숨김)
 const showWon = (n) => (hideAmounts ? HIDDEN : won(n));
 
 function homeScreen() {
@@ -105,8 +106,8 @@ function homeScreen() {
   if (ch) {
     const up = ch.diff > 0, down = ch.diff < 0;
     const pct = ch.pctTenths === null ? "" : ` · ${(Math.abs(ch.pctTenths) / 10).toFixed(1)}%`;
-    const txt = hideAmounts ? HIDDEN : ch.diff === 0 ? `0원${pct}` : `${up ? "▲" : "▼"} ${won(Math.abs(ch.diff))}원${pct}`;
-    changeLine = h("div", { class: "home-change" }, h("span", { class: "lb", text: "저번 달보다\u00A0 " }), h("span", { class: "v" + (up ? " up" : down ? " down" : ""), text: txt }));
+    const txt = hideAmounts ? "\u00A0" : ch.diff === 0 ? `0원${pct}` : `${up ? "▲" : "▼"} ${won(Math.abs(ch.diff))}원${pct}`;
+    changeLine = h("div", { class: "home-change" }, hideAmounts ? null : h("span", { class: "lb", text: "저번 달보다\u00A0 " }), h("span", { class: "v" + (up ? " up" : down ? " down" : ""), text: txt }));
   }
   const parts = [["생활", t.life, "var(--ink)"], ["노후", t.retire, "var(--brass)"]];
   const barTotal = Math.max(0, t.life) + Math.max(0, t.retire);
@@ -198,6 +199,220 @@ function homeChart(now) {
 
 function placeholder(title) {
   return h("div", { class: "screen tabbed" }, pageHead(h("span", { class: "t", text: title })), h("div", { class: "empty", text: "다음 순서에 만들어요." }), tabbar());
+}
+
+// ---------- 설정 ----------
+const KEEP_BEFORE = "boaz.beforeRestore.v1";
+function saveSettings(patch) {
+  const next = { ...state, settings: { ...(state.settings || {}), ...patch } };
+  saveState(next, storage);
+  state = next;
+}
+function sw(on, label, onclick, disabled) {
+  return h("button", { class: "sw", "aria-pressed": on ? "true" : "false", "aria-label": label, disabled: !!disabled, onclick });
+}
+function srow(label, sub, right, opts = {}) {
+  const lbl = h("span", { class: "lbl" }, h("span", { text: label }), sub ? h("span", { class: "small", text: sub }) : null);
+  return opts.onclick
+    ? h("button", { class: "srow" + (opts.danger ? " danger" : ""), onclick: opts.onclick }, lbl, right === undefined ? h("span", { html: ICON.next }) : right)
+    : h("div", { class: "srow" }, lbl, right);
+}
+function sgroup(no, title, rows) {
+  return h("section", { class: "group" },
+    h("div", { class: "group-head" }, h("span", { class: "group-no", text: no }), h("span", { class: "group-name", text: title })), rows);
+}
+
+function settingsScreen() {
+  const st = state.settings || {};
+  const hasBefore = (() => { try { return storage.getItem(KEEP_BEFORE) !== null; } catch { return false; } })();
+  return h("div", { class: "screen tabbed" },
+    pageHead(h("span", { class: "t", text: "설정" })),
+    sgroup("01", "알림", [
+      srow("매달 입력 알림", "아이폰 앱 버전에서 지원할 예정이에요.", sw(false, "매달 입력 알림", null, true)),
+      srow("백업 알림", "마지막 백업 후 30일이 지나면 알려 줘요.", sw(st.bkNag !== false, "백업 알림", () => { saveSettings({ bkNag: st.bkNag === false }); render(); })),
+    ]),
+    sgroup("02", "화면", [
+      srow("부채 보이기", "대출처럼 갚아야 할 금액을 순자산에서 빼요.", sw(!!st.showDebt, "부채 보이기", toggleDebt)),
+      srow("금액 숨기기", null, sw(hideAmounts, "금액 숨기기", () => { hideAmounts = !hideAmounts; try { localStorage.setItem("boaz.hide", hideAmounts ? "1" : "0"); } catch {} render(); })),
+    ]),
+    sgroup("03", "데이터", [
+      srow("엑셀로 내보내기", null, undefined, { onclick: exportCsv }),
+      srow("백업 파일 만들기", st.lastBackup ? `마지막 백업 ${dateKo(st.lastBackup)}` : null, undefined, { onclick: exportBackup }),
+      srow("백업 불러오기", null, undefined, { onclick: openImport }),
+      hasBefore ? srow("불러오기 전으로 되돌리기", null, undefined, { onclick: undoRestore }) : null,
+      srow("모든 기록 지우기", null, null, { onclick: clearAll, danger: true }),
+    ]),
+    h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
+    sgroup("04", "앱", [
+      srow("버전", null, h("span", { class: "sval", text: `ver ${VERSION}` })),
+      srow("문의하기", null, undefined, { onclick: () => { location.href = "mailto:euntaestudio@gmail.com?subject=" + encodeURIComponent("보아스 문의"); } }),
+      srow("오픈소스 라이선스", null, undefined, { onclick: openLicenses }),
+    ]),
+    h("p", { class: "copy", text: "© 2026 euntae studio. All rights reserved." }),
+    tabbar());
+}
+
+async function toggleDebt() {
+  const on = !state.settings?.showDebt;
+  const ok = await ask(on ? "부채를 보이게 할까요?" : "부채를 숨길까요?", "지난 기록의 순자산도 바뀌어요.", [{ label: "취소", value: false }, { label: "확인", value: true, primary: true }]);
+  if (!ok) return;
+  saveSettings({ showDebt: on });
+  render();
+}
+
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function download(name, text, type) {
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch {}
+}
+
+// 아래에서 올라오는 창 (손잡이를 잡고 내리면 닫힘)
+function openSheet(children) {
+  const close = () => { back.remove(); sheet.remove(); };
+  const back = h("div", { class: "sheet-back", onclick: () => close() });
+  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, h("div", { class: "handle" }), children(close));
+  let y0 = null;
+  sheet.addEventListener("touchstart", (e) => { if (e.target.closest("textarea")) return; y0 = e.touches[0].clientY; }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; sheet.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
+  sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
+  document.body.append(back, sheet);
+  return close;
+}
+
+// 다운로드 뒤 안내 창 (Weighly와 같은 흐름: 확인 + '파일이 안 보이나요?' → 글자 복사)
+function savedSheet(title, help, text) {
+  openSheet((close) => {
+    const box = h("div", { class: "exbox hidden" },
+      h("p", { class: "sdesc", text: help }),
+      h("textarea", { readonly: true, "aria-label": title, text }),
+      h("button", { class: "big-btn", onclick: async () => { try { await navigator.clipboard.writeText(text); toast("복사했어요."); } catch { toast("복사하지 못했어요. 글자를 길게 눌러 복사해 주세요."); } } }, h("span", { text: "복사" }), h("span", { class: "arrow", text: "→" })));
+    box.querySelector("textarea").value = text;
+    return [
+      h("div", { class: "q", text: title }),
+      h("p", { class: "sdesc", text: "파일 앱 > 다운로드 폴더에서 확인해 주세요." }),
+      h("button", { class: "big-btn", style: "margin-top:25px", onclick: close }, h("span", { text: "확인" }), h("span", { class: "arrow", text: "→" })),
+      h("button", { class: "text-btn center", text: "파일이 안 보이나요?", onclick: (e) => { box.classList.remove("hidden"); e.target.remove(); } }),
+      box,
+    ];
+  });
+}
+
+function exportCsv() {
+  let text;
+  try { text = makeCsv(state, thisMonth()); } catch { toast("엑셀 파일을 만들지 못했어요."); return; }
+  download(csvFileName(new Date()), text, "text/csv;charset=utf-8");
+  savedSheet("엑셀 파일을 만들었어요", "아래 내용을 복사해 메모 앱 등에 붙여 두세요.", text);
+}
+
+function exportBackup() {
+  let text;
+  try { text = makeBackup(state, new Date()); } catch { toast("백업 파일을 만들지 못했어요. 기록은 그대로예요."); return; }
+  download(backupFileName(new Date()), text, "application/json");
+  try { saveSettings({ lastBackup: todayStr(), bkSnooze: null, bkYearSnooze: null }); } catch {}
+  savedSheet("백업 파일을 만들었어요", "아래 내용을 복사해 메모 앱 등에 붙여 두세요. 백업 불러오기에 붙여 넣으면 기록을 되살릴 수 있어요.", text);
+  render();
+}
+
+const READ_ERR = {
+  tooLarge: "파일이 너무 커요. 보아스 백업 파일인지 확인해 주세요.",
+  notJson: "백업 파일을 읽지 못했어요.",
+  notBoaz: "보아스 백업 파일이 아니에요.",
+  newerFormat: "더 새 버전의 보아스에서 만든 파일이에요. 앱을 새로 고친 뒤 다시 불러와 주세요.",
+  brokenData: "파일 안의 기록이 깨져 있어요. 다른 백업 파일을 선택해 주세요.",
+  checkMismatch: "파일 안의 합계가 맞지 않아요. 고쳐졌거나 깨진 파일이라 불러오지 않았어요.",
+};
+
+function openImport() {
+  openSheet((close) => {
+    const err = h("p", { class: "err hidden" });
+    const ta = h("textarea", { "aria-label": "백업 내용", placeholder: "{ ... }" });
+    const file = h("input", { type: "file", accept: ".json,application/json,text/plain", class: "hidden", onchange: (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const rd = new FileReader(); rd.onload = () => { ta.value = rd.result; }; rd.readAsText(f);
+    } });
+    return [
+      h("div", { class: "q", text: "백업 불러오기" }),
+      h("p", { class: "sdesc", text: "백업 파일을 선택하거나, 백업 내용을 붙여 넣어 주세요." }),
+      h("button", { class: "line-btn", text: "파일 선택", onclick: () => file.click() }), file,
+      ta, err,
+      h("button", { class: "big-btn", onclick: () => doImport(ta.value, err, close) }, h("span", { text: "불러오기" }), h("span", { class: "arrow", text: "→" })),
+    ];
+  });
+}
+
+async function doImport(text, err, close) {
+  const r = readBackup(text);
+  if (!r.ok) { err.textContent = READ_ERR[r.reason] || READ_ERR.notJson; err.classList.remove("hidden"); return; }
+  err.classList.add("hidden");
+  let body = "지금 기록은 이 백업으로 바뀌어요. 불러오기 전 기록은 설정에서 되돌릴 수 있어요.";
+  const made = r.exported ? new Date(r.exported) : null;
+  const madeKo = made && !isNaN(made) ? `${made.getFullYear()}년 ${made.getMonth() + 1}월 ${made.getDate()}일` : null;
+  const cur = (() => { try { return recordRange(state); } catch { return null; } })();
+  let lost = null;
+  if (cur && r.lastMonth && monthIndex(cur.to) > monthIndex(r.lastMonth)) {
+    const a = monthString(monthIndex(r.lastMonth) + 1), b = cur.to;
+    lost = a === b ? monthNear(a, thisMonth()) : `${monthNear(a, thisMonth())}~${monthNear(b, thisMonth())}`;
+  }
+  if (madeKo) body = `이 백업은 ${madeKo}에 만들었어요. ` + (lost ? `지금 기록의 ${lost} 금액은 사라져요. ` : "") + "불러오기 전 기록은 설정에서 되돌릴 수 있어요.";
+  const ok = await ask("이 백업을 불러올까요?", body, [{ label: "취소", value: false }, { label: "불러오기", value: true, primary: true }]);
+  if (!ok) return;
+  try {
+    keepBeforeRestore(storage);
+    saveState(r.state, storage);
+    state = r.state;
+  } catch { ask("불러오지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  close(); render(); toast("백업을 불러왔어요.");
+}
+
+async function undoRestore() {
+  let before;
+  try { before = JSON.parse(storage.getItem(KEEP_BEFORE)); } catch { before = null; }
+  if (!before) { toast("되돌릴 기록이 없어요."); return; }
+  const ok = await ask("불러오기 전으로 되돌릴까요?", "지금 기록은 백업을 불러오기 전 기록으로 바뀌어요.", [{ label: "취소", value: false }, { label: "되돌리기", value: true, primary: true }]);
+  if (!ok) return;
+  try { saveState(before, storage); state = before; storage.removeItem(KEEP_BEFORE); }
+  catch { ask("되돌리지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  render(); toast("불러오기 전으로 되돌렸어요.");
+}
+
+async function clearAll() {
+  const ok = await ask("모든 기록을 지울까요?", "자산과 금액 기록이 모두 지워지고, 되돌릴 수 없어요. 설정은 그대로 남아요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
+  if (!ok) return;
+  const next = { ...emptyState(), settings: { ...emptyState().settings, ...(state.settings || {}) } };
+  try { saveState(next, storage); state = next; storage.removeItem(KEEP_BEFORE); }
+  catch { ask("지우지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  render(); toast("모든 기록을 지웠어요.");
+}
+
+function openLicenses() {
+  openSheet(() => [
+    h("div", { class: "q", text: "오픈소스 라이선스" }),
+    h("p", { class: "sdesc", text: "보아스는 Pretendard 글꼴을 써요. 이 글꼴은 SIL Open Font License 1.1을 따라요. Copyright (c) 2021, Kil Hyung-jin." }),
+    h("a", { class: "text-btn", href: "fonts/OFL.txt", target: "_blank", rel: "noopener", text: "라이선스 전문 보기" }),
+  ]);
+}
+
+// 앱을 열 때 백업 알림 (Weighly와 같은 규칙: 30일, 알림을 꺼도 1년이면 한 번 더)
+const addDaysStr = (s, n) => { const [y, m, d] = s.split("-").map(Number); const x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const daysBetween = (a, b) => { const p = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((p(b) - p(a)) / 86400000); };
+async function checkBackupNag() {
+  if (demo || !state.assets.length) return;
+  const st = state.settings || {}, tk = todayStr();
+  if (!st.bkFrom) { try { saveSettings({ bkFrom: tk }); } catch {} return; }
+  const days = daysBetween(st.lastBackup || st.bkFrom, tk);
+  if (days >= 365 && !(st.bkYearSnooze && st.bkYearSnooze > tk)) {
+    const v = await ask("1년 동안 백업하지 않았어요.", "마지막 백업 후 1년이 지났어요. 기록을 잃지 않도록 백업 파일을 만들어 두세요.", [{ label: "30일 뒤 다시 알림", value: false }, { label: "지금 백업", value: true, primary: true }]);
+    if (v) exportBackup(); else try { saveSettings({ bkYearSnooze: addDaysStr(tk, 30) }); } catch {}
+    return;
+  }
+  if (st.bkNag === false || days < 30 || (st.bkSnooze && st.bkSnooze > tk)) return;
+  const v = await ask("백업할 때가 됐어요.", "마지막 백업 후 30일이 지났어요. 백업 파일은 ‘다운로드’ 폴더에 두고, 새로 백업하면 예전 파일은 지워 주세요.", [{ label: "30일 뒤 다시 알림", value: false }, { label: "지금 백업", value: true, primary: true }]);
+  if (v) exportBackup(); else try { saveSettings({ bkSnooze: addDaysStr(tk, 30) }); } catch {}
 }
 
 // ---------- 매달 입력 ----------
@@ -592,10 +807,11 @@ function render() {
   else if (adding?.step === "form") { app.append(formScreen()); refreshForm(); }
   else if (tab === "home") app.append(homeScreen());
   else if (tab === "assets") app.append(assetsScreen());
-  else app.append(placeholder({ analysis: "분석", settings: "설정" }[tab]));
+  else if (tab === "settings") app.append(settingsScreen());
+  else app.append(placeholder({ analysis: "분석" }[tab]));
 }
 
 render();
-setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => s.remove(), 300); }, 800);
+setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 800);
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
