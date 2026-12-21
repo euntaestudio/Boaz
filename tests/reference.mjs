@@ -93,6 +93,17 @@ function validateAsset(asset, isDebt = false) {
     if (!isDataMonth(cm)) throw new Error("bad closedMonth: " + String(cm));
     if (monthIndex(cm) <= monthIndex(asset.startMonth)) throw new Error("closedMonth not after startMonth: " + cm);
   }
+  // ver 0.05: principal (absent/undefined = none) must be a plain object of data months -> 0 <= safe int < 1조
+  const pr = asset.principal;
+  if (pr !== undefined) {
+    if (pr === null || typeof pr !== "object" || Array.isArray(pr)) throw new Error("bad principal");
+    for (const key of Object.keys(pr)) {
+      if (!isDataMonth(key)) throw new Error("bad principal month: " + key);
+      const v = pr[key];
+      if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new Error("bad principal value at " + key);
+      if (v < 0 || BigInt(v) >= LIMIT) throw new Error("principal out of range at " + key);
+    }
+  }
   const h = asset.history;
   if (h !== undefined && h !== "new" && h !== "now" && h !== "filled") throw new Error("bad history: " + String(h));
   // 8-3 additions: filledMonths entries valid, not before startMonth, present in records
@@ -453,4 +464,50 @@ export function refApplyFill(asset, from, monthly) {
   out.history = "filled";
   out.startMonth = fromIdx < st ? from : asset.startMonth;
   return out;
+}
+
+// ---- 8-5 principal and gain ------------------------------------------------------
+// Same lookup rules as value (section 2), walked downward month by month over asset.principal.
+function principalBig(asset, month) {
+  validateAsset(asset);
+  const start = monthIndex(asset.startMonth);
+  let cur = monthIndex(month);
+  if (cur < start) return null;
+  const closed = closedIndex(asset);
+  if (closed !== null && cur >= closed) return null;
+  const pr = asset.principal;
+  if (pr === undefined || pr === null) return null;
+  if (Object.keys(pr).length === 0) return null;
+  const target = cur;
+  while (cur >= start) {
+    const key = monthString(cur);
+    if (Object.prototype.hasOwnProperty.call(pr, key)) {
+      return { value: big(pr[key]), carried: cur !== target };
+    }
+    cur -= 1n;
+  }
+  return null;
+}
+
+export function refPrincipalAt(asset, month) {
+  const p = principalBig(asset, month);
+  return p === null ? null : { value: Number(p.value), carried: p.carried };
+}
+
+export function refGain(asset, month) {
+  const v = valueBig(asset, month);
+  const p = principalBig(asset, month);
+  if (v === null || p === null) return null;
+  const diff = v.value - p.value;
+  let pct = null;
+  if (p.value > ZERO) {
+    pct = roundTenthsBig(diff, p.value);
+    if (pct === ZERO) pct = ZERO; // BigInt has no -0; Number(0n) === +0
+  }
+  return {
+    value: Number(v.value),
+    principal: Number(p.value),
+    diff: Number(diff),
+    pctTenths: pct === null ? null : Number(pct),
+  };
 }

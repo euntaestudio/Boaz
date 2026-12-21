@@ -2,14 +2,14 @@
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
 import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
-import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText } from "./calc.js";
+import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM } from "./assetadd.js";
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.18";
+const VERSION = "0.19";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -643,10 +643,11 @@ function monthChoices() {
   return out;
 }
 
+const isDirtyEdit = (e) => (e.text !== undefined && e.text !== "") || (e.ptext !== undefined && e.ptext !== "");
 function monthlyScreen() {
   const { month, edits, collapsed } = monthly;
   const groups = buildRows(state, month, edits);
-  const dirty = Object.values(edits).some((e) => e.text !== undefined && e.text !== "");
+  const dirty = Object.values(edits).some(isDirtyEdit);
   const select = h("select", { "aria-label": "입력할 달", onchange: (e) => { monthly = { month: e.target.value, edits: {}, collapsed }; render(); } },
     monthChoices().map((m) => h("option", { value: m, text: monthDot(m), ...(m === month ? { selected: true } : {}) })));
   const groupName = { life: "생활 자산", retire: "노후 자산", debt: "부채" };
@@ -711,7 +712,20 @@ function assetRow(r) {
     h("div", { class: "entry" },
       mode === "delta" ? h("button", { class: "sign", "aria-label": e.sign === "-" ? "빼기" : "더하기", text: e.sign === "-" ? "−" : "+", onclick: () => { setEdit({ sign: e.sign === "-" ? "+" : "-" }); render(); } }) : null,
       h("div", { class: "field" }, input, unit("u18"))),
-    kor, prevLine, nowLine);
+    kor, prevLine, nowLine, principalRow(r));
+}
+
+// 원금 칸 (투자·ISA·연금저축·IRP·퇴직연금, 명세 8-5). 비워 두면 저번 원금을 이어 씀
+function principalRow(r) {
+  if (!PRINCIPAL_TEMPLATES.has(r.kind.template)) return null;
+  const e = monthly.edits[r.asset.id] || {};
+  const p = principalAt(r.asset, monthly.month);
+  const placeholder = p && p.carried ? won(p.value) : "";
+  const val = e.ptext !== undefined ? e.ptext : p && !p.carried ? groupDigits(String(p.value)) : "";
+  const kor = h("div", { class: "kor", text: korOf(val) });
+  const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": `${r.asset.name} 원금`, placeholder, value: val, maxlength: 17,
+    oninput: (ev) => { const g = groupDigits(ev.target.value); ev.target.value = g; monthly.edits[r.asset.id] = { mode: r.mode, sign: "+", ...(monthly.edits[r.asset.id] || {}), ptext: g }; kor.textContent = korOf(g); refreshTotals(); } });
+  return h("div", { class: "prow" }, h("div", { class: "entry" }, h("span", { class: "plb", text: "원금" }), h("div", { class: "field" }, input, unit("u18"))), kor);
 }
 
 // 입력 칸 아래 한글 금액 (1,000,000 → 백만원)
@@ -742,12 +756,12 @@ function refreshTotals() {
       }
     }
   });
-  const dirty = Object.values(monthly.edits).some((e) => e.text !== undefined && e.text !== "");
+  const dirty = Object.values(monthly.edits).some(isDirtyEdit);
   app.querySelector(".save-wrap .big-btn").disabled = !dirty;
 }
 
 async function leaveMonthly() {
-  const dirty = Object.values(monthly.edits).some((e) => e.text !== undefined && e.text !== "");
+  const dirty = Object.values(monthly.edits).some(isDirtyEdit);
   if (dirty) {
     const ok = await ask("저장하지 않고 나갈까요?", "적은 금액은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
     if (!ok) return;
@@ -761,10 +775,11 @@ async function saveMonthly() {
   const confirmed = {};
   for (;;) {
     const plan = planSave(state, month, edits, confirmed);
-    const issue = plan.issues[0];
+    const pplan = planPrincipal(state, month, edits);
+    const issue = plan.issues[0] || pplan.issues[0];
     if (!issue) {
       try {
-        const next = applyChanges(state, month, plan.changes);
+        const next = applyPrincipal(applyChanges(state, month, plan.changes), month, pplan.changes);
         saveState(next, storage);
         state = next;
       } catch {
@@ -778,6 +793,7 @@ async function saveMonthly() {
     }
     const msg = {
       invalid: [`${issue.name} 금액을 확인해 주세요.`, "숫자만 넣을 수 있어요."],
+      principalInvalid: [`${issue.name} 원금을 확인해 주세요.`, "숫자만 넣을 수 있어요."],
       tooLarge: [`${issue.name} 금액을 확인해 주세요.`, "1조 원보다 작은 금액만 넣을 수 있어요."],
       negative: [`${issue.name} 금액이 0원 아래예요.`, "마이너스 통장처럼 0원 아래로 기록할까요?"],
       zeroMore: [issue.name, "0을 하나 더 넣지 않았는지 확인해 주세요."],
@@ -848,6 +864,15 @@ function closedSection(now, no) {
 // ---------- 자산 상세 ----------
 let detail = null; // { id }
 
+// 원금이 있으면 평가 손익 (명세 8-5): "원금 3,300,000원 · 평가 손익 ▲ 150,000원 · 4.5%"
+function gainLine(a, m) {
+  const g = gain(a, m);
+  if (!g || hideAmounts) return null;
+  const pct = g.pctTenths === null ? "" : ` · ${(Math.abs(g.pctTenths) / 10).toFixed(1)}%`;
+  return h("div", { class: "home-change gain-line" },
+    h("span", { class: "lb", text: `원금 ${won(g.principal)}원 · 평가 손익\u00A0 ` }),
+    h("span", { class: "v" + (g.diff > 0 ? " up" : g.diff < 0 ? " down" : ""), text: g.diff === 0 ? `0원${pct}` : `${g.diff > 0 ? "▲" : "▼"} ${won(Math.abs(g.diff))}원${pct}` }));
+}
 function detailScreen() {
   const a = state.assets.find((x) => x.id === detail.id);
   if (!a) { detail = null; return assetsScreen(); }
@@ -883,6 +908,7 @@ function detailScreen() {
     h("div", { class: "detail-label", text: a.closedMonth ? `${kind.name} · ${GROUP_NAME[kind.group]} · ${monthDot(a.closedMonth)} 정리` : `${kind.name} · ${GROUP_NAME[kind.group]}` }),
     h("div", { class: "detail-num" + (cur ? "" : " soft") }, showVal, h("small", { text: " 원" })),
     changeLine,
+    gainLine(a, now),
     h("section", { class: "group", style: "margin-top:40px" },
       h("div", { class: "group-head" }, h("span", { class: "group-no", text: "01" }), h("span", { class: "group-name", text: "달별 기록" })),
       rows),
@@ -959,6 +985,7 @@ const FIELD = {
   initialLoan: { label: "처음 빌린 금액", kind: "won" },
   company: { label: "금융사", kind: "text", max: 20 },
   memo: { label: "메모", kind: "text", max: 100 },
+  principal: { label: "원금", kind: "won", note: "지금까지 넣은 금액이에요. 평가 손익을 보여 줄 때 써요." },
 };
 const BAD = { invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
 
@@ -1015,7 +1042,7 @@ function formScreen() {
   const section = (no, title, keys, optional) => keys.length ? h("section", { class: "group" },
     h("div", { class: "group-head" }, h("span", { class: "group-no", text: no }), h("span", { class: "group-name", text: title }), optional ? h("span", { class: "opt", text: "비워 둬도 돼요" }) : null),
     keys.map(row)) : null;
-  const extra = TEMPLATE_FIELDS[kind.template] || [];
+  const extra = [...(!adding.editId && PRINCIPAL_FORM.has(kind.template) ? ["principal"] : []), ...(TEMPLATE_FIELDS[kind.template] || [])];
   return h("div", { class: "screen with-save" },
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
     h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),

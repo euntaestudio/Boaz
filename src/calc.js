@@ -107,6 +107,14 @@ export function validateData(data) {
       inYearRange(a.closedMonth); // 모양도 함께 검사 (monthIndex)
       if (monthIndex(a.closedMonth) <= monthIndex(a.startMonth)) throw new Error(`정리한 달이 시작 달보다 늦지 않음: ${a.id}`);
     }
+    if (a.principal !== undefined && a.principal !== null) {
+      if (typeof a.principal !== "object" || Array.isArray(a.principal)) throw new Error(`원금 모양이 틀림: ${a.id}`);
+      for (const [k, v] of Object.entries(a.principal)) {
+        inYearRange(k);
+        assertSafe(v, `원금 ${a.id} ${k}`);
+        if (v < 0 || v >= AMOUNT_LIMIT) throw new Error(`원금이 범위 밖: ${a.id} ${k}`);
+      }
+    }
     const isDebt = data.kinds.find((k) => k.id === a.kindId).group === "debt";
     for (const [k, v] of Object.entries(a.records || {})) {
       inYearRange(k);
@@ -182,6 +190,31 @@ export function change(data, ym) {
   }
   const pctTenths = before.net === 0 ? null : roundTenths(diff, Math.abs(before.net));
   return { diff, pctTenths };
+}
+
+// ---------- 원금과 평가 손익 (명세 8-5) ----------
+export function principalAt(asset, ym) {
+  const m = monthIndex(ym);
+  const start = monthIndex(asset.startMonth);
+  if (m < start) return null;
+  if (asset.closedMonth && m >= monthIndex(asset.closedMonth)) return null;
+  const p = asset.principal;
+  if (!p || typeof p !== "object") return null;
+  let found = null;
+  for (const k of Object.keys(p)) {
+    const r = monthIndex(k);
+    if (r < start || r > m) continue;
+    if (found === null || r > found) found = r;
+  }
+  if (found === null) return null;
+  return { value: p[monthString(found)], carried: found !== m };
+}
+export function gain(asset, ym) {
+  const v = value(asset, ym);
+  const p = principalAt(asset, ym);
+  if (v === null || p === null) return null;
+  const diff = assertSafe(v.value - p.value, "gain");
+  return { value: v.value, principal: p.value, diff, pctTenths: p.value > 0 ? roundTenths(diff, p.value) : null };
 }
 
 // ---------- 입력 ----------

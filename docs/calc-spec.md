@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.04)
+# Boaz 계산 명세 (ver 0.05)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -18,7 +18,8 @@ data = {
                                               //   new: 새 자산 · now: 이번 달부터 기록(이전부터 있던 자산) · filled: 이전 달을 채움
     filledMonths: [ "YYYY-MM", ... ],         // filled일 때 앱이 채운 달 (계산에는 쓰지 않음, 되돌릴 때 앱이 씀)
     records: { "YYYY-MM": integer, ... },     // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
-    closedMonth: "YYYY-MM" | null             // 정리한 달: 이 달부터 그 자산을 갖고 있지 않음 (만기·해지). 없으면 정리 안 함
+    closedMonth: "YYYY-MM" | null,            // 정리한 달: 이 달부터 그 자산을 갖고 있지 않음 (만기·해지). 없으면 정리 안 함
+    principal: { "YYYY-MM": integer, ... }    // (ver 0.05, 없어도 됨) 그 달까지 넣은 원금 누적. 순자산 계산에는 안 씀
   } ]
 }
 ```
@@ -33,6 +34,7 @@ data = {
   - 자산 id가 겹침, 자산 이름이나 종류 이름이 글자(string)가 아님
   - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
   - closedMonth가 있는데 "YYYY-MM" 모양이 아니거나 범위 밖이거나, startMonth보다 늦지 않음 (closedMonth ≤ startMonth)
+  - principal이 있는데 객체가 아니거나, 달이 "YYYY-MM" 모양·범위 밖이거나, 금액이 안전한 정수가 아니거나 0보다 작거나 1조 이상 (ver 0.05)
 - closedMonth 이후(closedMonth 포함)의 기록은 지우지 않고 남겨 두되 계산에는 쓰지 않는다. 정리 취소(closedMonth를 없앰)하면 다시 쓴다.
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
 
@@ -132,6 +134,22 @@ data = {
 
 - from부터 to까지 달마다 3번 totals와 똑같은 값({ month, life, retire, debt, assetsTotal, net, hasData })을 차례로 돌려준다. from > to면 빈 목록.
 - 백업·엑셀·그래프처럼 여러 달을 한꺼번에 볼 때 쓴다 (달마다 totals를 부르면 느려서). 결과는 totals와 1원도 달라서는 안 된다.
+
+## 8-5. 원금과 평가 손익 (ver 0.05, Tae 2026.12.21 월)
+
+원금을 적을 수 있는 양식: 투자(invest) · ISA(isa) · 연금저축·IRP(pension) · 퇴직연금(retirement). 그 밖의 양식이라도 principal이 있으면 계산은 같다.
+원금은 순자산·합계·변화·목표 어디에도 쓰지 않는다. 보여 주기만 한다.
+
+### principalAt(asset, m): 그 달의 원금
+- 2번 value와 같은 규칙으로 찾는다: m < startMonth 이면 없음, closedMonth ≤ m 이면 없음.
+- startMonth ≤ r ≤ m 인 principal 기록 달 r 중 가장 늦은 달. 없으면 없음. r = m 이면 carried = false, r < m 이면 그 값을 이어 씀 (carried = true).
+- principal이 없거나 빈 객체면 없음.
+
+### gain(asset, m): 평가 손익
+- v = value(asset, m), p = principalAt(asset, m). 둘 중 하나라도 없으면 없음 (null).
+- diff = v − p (원 단위 정수, 음수 가능)
+- pctTenths = p > 0 이면 roundTenths(diff, p) (4번 변화율과 같은 반올림: 절댓값 기준 반 이상 올림, −0은 0), p = 0 이면 null (나눌 수 없음)
+- 돌려주는 값: { value: v, principal: p, diff, pctTenths }
 
 ## 9. 앱 안 검산: verify(data, m)
 

@@ -11,6 +11,8 @@ export const TEMPLATE_FIELDS = {
   insurance: ["maturity", "monthly", "payDay", "expected"],
   debt: ["initialLoan", "rate", "maturity", "monthly", "payDay"],
 };
+// 원금을 적을 수 있는 양식 (자산 추가 때 02칸 맨 위, 매달 입력에서 고침)
+export const PRINCIPAL_FORM = new Set(["invest", "isa", "pension", "retirement"]);
 // 월 납입액만큼 거슬러 줄여 채우는 양식 (부채는 갚을수록 줄어서 거꾸로 채우면 틀림 → 같은 금액으로 채움)
 const MONTHLY_FILL = new Set(["savings", "insurance"]);
 
@@ -68,7 +70,7 @@ export function checkForm(form, thisMonth, kind) {
   const om = monthOfDate(form.openDate);
   if (form.openDate && !om) errors.openDate = "invalid";
   if (om && monthIndex(om) > monthIndex(thisMonth)) errors.openDate = "future";
-  for (const f of ["monthly", "expected", "initialLoan"]) {
+  for (const f of ["monthly", "expected", "initialLoan", "principal"]) {
     if (form[f]) {
       const v = parseAmountText(form[f]);
       if (v === null || checkAmount(v, false, false)) errors[f] = "invalid";
@@ -107,6 +109,8 @@ export function addAsset(state, form, thisMonth, kind, choice, newId) {
     memo: form.memo?.trim() || null,
     ...Object.fromEntries(Object.entries(fields).filter(([k]) => k !== "initialLoan")),
   };
+  // 원금 (명세 8-5): 원금 칸이 있는 양식에서 적었으면 이번 달 원금으로
+  if (form.principal && PRINCIPAL_FORM.has(kind.template)) asset.principal = { [thisMonth]: parseAmountText(form.principal) };
   const q = questionFor(state, form, thisMonth, kind);
   if (q && choice === "fill") {
     asset = applyFill(asset, q.from, q.monthly);

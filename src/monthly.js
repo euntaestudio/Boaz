@@ -1,5 +1,5 @@
 // 매달 입력 화면의 계산 (화면 그리기와 분리해서 시험할 수 있게)
-import { value, prevMonth, monthIndex, checkAmount, parseAmountText, totals } from "./calc.js";
+import { value, prevMonth, monthIndex, checkAmount, parseAmountText, totals, principalAt } from "./calc.js";
 import { validateState } from "./backup.js";
 
 const DELTA_TEMPLATES = new Set(["savings", "insurance"]); // 적금·청약·연금보험은 증감이 기본
@@ -85,6 +85,32 @@ export function planSave(state, month, edits, confirmed = {}) {
     changes.push({ assetId: id, value: v, allowNegative: v < 0 });
   }
   return { issues, changes };
+}
+
+// 원금 (명세 8-5): 원금 칸이 있는 양식과, 원금 칸에 적은 것 검사
+export const PRINCIPAL_TEMPLATES = new Set(["invest", "isa", "pension", "retirement"]);
+export function planPrincipal(state, month, edits) {
+  const kindById = new Map(state.kinds.map((k) => [k.id, k]));
+  const visible = new Set(visibleAssets(state, month).map((a) => a.id));
+  const issues = [], changes = [];
+  for (const a of state.assets) {
+    const e = edits[a.id];
+    if (!e || e.ptext === undefined || e.ptext === "") continue;
+    if (!visible.has(a.id) || !PRINCIPAL_TEMPLATES.has(kindById.get(a.kindId)?.template)) continue;
+    const n = parseAmountText(e.ptext);
+    if (n === null) { issues.push({ assetId: a.id, name: a.name, kind: "principalInvalid" }); continue; }
+    if (checkAmount(n, false)) { issues.push({ assetId: a.id, name: a.name, kind: "tooLarge" }); continue; }
+    changes.push({ assetId: a.id, value: n });
+  }
+  return { issues, changes };
+}
+export function applyPrincipal(state, month, changes) {
+  if (!changes.length) return state;
+  const byId = new Map(changes.map((c) => [c.assetId, c.value]));
+  const next = { ...state, assets: state.assets.map((a) => (byId.has(a.id) ? { ...a, principal: { ...(a.principal || {}), [month]: byId.get(a.id) } } : a)) };
+  validateState(next);
+  for (const a of next.assets) if (byId.has(a.id)) { const p = principalAt(a, month); if (!p || p.value !== byId.get(a.id)) throw new Error(`원금 저장 검산 실패: ${a.name}`); }
+  return next;
 }
 
 // 바뀐 기록 만들기 (원래 기록은 건드리지 않음). 검사를 통과해야 돌려준다.
