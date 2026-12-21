@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.31";
+const VERSION = "0.32";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -35,6 +35,7 @@ function h(tag, attrs = {}, ...kids) {
 }
 const unit = (cls) => h("span", { class: cls, text: "원" });
 const ICON = {
+  undo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h11a5 5 0 0 1 0 10H8"/><path d="M8 5 4 9l4 4"/></svg>',
   grip: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   back: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
   down: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -1314,8 +1315,9 @@ function fxBlock(rows, opt) {
       row.els.note.textContent = msg;
       row.els.note.classList.toggle("hidden", !msg);
       row.els.note.classList.toggle("bad", !!off);
+      if (row.undoEl) row.undoEl.classList.toggle("same", !row.ref || r4 === row.ref);
     }
-    const ws = rows.map(rowWon);
+    const ws = rows.map((row) => rowWon(row.amt ? row : { ...row, amt: opt.placeholders?.[row.currency] || "" })); // 비운 칸은 저번 금액을 이어 씀
     totalEl.textContent = opt.amounts && rows.length > 1 && ws.every((w) => w !== null) ? `원화 합계 ${won(ws.reduce((s, w) => s + w, 0))}원` : "";
   };
   const done = (row) => {
@@ -1338,7 +1340,13 @@ function fxBlock(rows, opt) {
         if (key === "rate") row.rateAuto = false;
         upd(); opt.onChange();
       } });
-    return { el, field: h("div", { class: "field" }, el, h("span", { class: "u18" + (unitText === "원" ? "" : " cur"), text: unitText })) };
+    // 환율 칸 왼쪽 끝 되돌리기: 앱이 받아 온 환율로 다시 (Tae 2026.12.21 월). 이미 같으면 옅게
+    const undo = key !== "rate" ? null : h("button", { class: "rate-undo", "aria-label": `${row.currency} 환율 되돌리기`, html: ICON.undo, onclick: async () => {
+      if (!row.ref) { const r = await fetchRate(row.currency); if (!r) { row.note = "환율을 받아 오지 못했어요. 직접 적어 주세요."; upd(); return; } row.ref = r.rate4; }
+      row.rate = rateText(row.ref); row.rateAuto = true; el.value = row.rate; upd(); opt.onChange();
+    } });
+    if (undo) row.undoEl = undo;
+    return { el, field: h("div", { class: "field" + (undo ? " has-undo" : "") }, undo, el, h("span", { class: "u18" + (unitText === "원" ? "" : " cur"), text: unitText })) };
   };
   const line = (label, field) => h("div", { class: "line" }, h("span", { class: "lb", text: label }), field);
   // ≡ 손잡이를 잡고 위아래로 끌어 통화 순서 바꾸기 (Tae 2026.12.21 월). 놓은 자리의 가운데 높이로 새 순서를 정함
