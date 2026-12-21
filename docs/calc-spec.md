@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.06)
+# Boaz 계산 명세 (ver 0.07)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -20,7 +20,9 @@ data = {
     records: { "YYYY-MM": integer, ... },     // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
     closedMonth: "YYYY-MM" | null,            // 정리한 달: 이 달부터 그 자산을 갖고 있지 않음 (만기·해지). 없으면 정리 안 함
     principal: { "YYYY-MM": integer, ... },   // (ver 0.05, 없어도 됨) 그 달까지 넣은 원금 누적. 순자산 계산에는 안 씀
-    excluded: boolean                         // (ver 0.06, 없으면 false) true면 순자산에서 뺀 자산 (8-6)
+    excluded: boolean,                        // (ver 0.06, 없으면 false) true면 순자산에서 뺀 자산 (8-6)
+    currency: "USD" | "JPY" | ...,            // (ver 0.07, 외화 통장만) 통화
+    fx: { "YYYY-MM": { amt: integer, rate: integer }, ... }  // (ver 0.07) 그 달 외화 금액·환율 (8-7)
   } ]
 }
 ```
@@ -36,6 +38,7 @@ data = {
   - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
   - closedMonth가 있는데 "YYYY-MM" 모양이 아니거나 범위 밖이거나, startMonth보다 늦지 않음 (closedMonth ≤ startMonth)
   - excluded가 있는데 true/false가 아님 (ver 0.06)
+  - currency가 있는데 8-7 표에 없는 통화, fx가 있는데 객체가 아니거나 currency가 없음, fx의 달이 모양·범위 밖, fxToWon이 null, 그 달 records 금액이 fxToWon과 다름 (ver 0.07)
   - principal이 있는데 객체가 아니거나, 달이 "YYYY-MM" 모양·범위 밖이거나, 금액이 안전한 정수가 아니거나 0보다 작거나 1조 이상 (ver 0.05)
 - closedMonth 이후(closedMonth 포함)의 기록은 지우지 않고 남겨 두되 계산에는 쓰지 않는다. 정리 취소(closedMonth를 없앰)하면 다시 쓴다.
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
@@ -159,6 +162,16 @@ data = {
 - 한 자산만 보는 계산(2번 value, 8-5 principalAt·gain, 7번 repaidTenths)은 그대로 한다 (자산 상세에는 금액이 보임).
 - excluded를 바꾸면 지난 달 합계까지 전부 바뀐다 (종류·묶음 옮기기와 같음).
 - 기록(records·principal)은 지우지 않는다. excluded를 false로 돌리면 다시 들어간다.
+
+## 8-7. 외화 통장 (ver 0.07, Tae 2026.12.21 월)
+
+- 통화와 소수 자리: USD 2 · JPY 0 · EUR 2 · CNY 2 · GBP 2 · AUD 2 · CAD 2 · CHF 2 · HKD 2 · SGD 2
+- 외화 금액 amt: 그 통화의 가장 작은 단위 정수 (USD 1,200.50 → 120050). 0 이상.
+- 환율 rate: 외화 1단위가 몇 원인지 × 10,000 정수 (1,468.35원 → 14683500). 1 이상.
+- fxToWon(amt, rate, dec) = amt × rate ÷ (10^dec × 10,000)을 원 단위로 반올림 (나머지 × 2 ≥ 나누는 수이면 올림). 결과가 안전한 정수가 아니면 null. 정수(BigInt)로만 계산한다. dec는 0~3 정수만 받고, 그 밖이면 null. amt·rate가 안전한 정수가 아니거나 범위 밖이어도 null.
+- 외화 통장의 그 달 금액은 records에 원화로 저장한다 (records[m] = fxToWon(fx[m].amt, fx[m].rate, dec)). 그래서 2~8-6의 모든 계산은 원화 records만 쓰고 바뀌지 않는다.
+- fx가 없는 달의 records(앞 달 채우기 등)는 원화 그대로다.
+- currency·fx는 없으면 키 자체가 없다 (undefined). null은 "없음"이 아니라 데이터 오류다 (principal과 같음).
 
 ## 9. 앱 안 검산: verify(data, m)
 

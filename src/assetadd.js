@@ -1,6 +1,7 @@
 // 자산 추가 (화면과 분리한 계산·판단). 기준: Boaz_status.md 4번 '자산 추가 흐름'
 import { appStartMonth, fillStart, applyFill, monthIndex, prevMonth, parseAmountText, checkAmount, backfill } from "./calc.js";
 import { validateState } from "./backup.js";
+import { currencyOf, parseDecimal, fxToWon } from "./fx.js";
 
 // 양식별 02칸 (비워 둬도 되는 칸)
 export const TEMPLATE_FIELDS = {
@@ -18,6 +19,7 @@ const MONTHLY_FILL = new Set(["savings", "insurance"]);
 
 export const KIND_DESC = {
   bank: "입출금이 자유로운 통장이에요.",
+  fx: "달러·엔화처럼 외화로 넣어 두는 통장이에요.",
   deposit: "한 번에 맡기고 만기에 받는 정기예금이에요.",
   savings: "매달 납입하는 적금과 청약통장이에요.",
   cash: "지갑이나 집에 둔 현금이에요.",
@@ -82,14 +84,31 @@ export function checkForm(form, thisMonth, kind) {
   }
   if (form.rate && !/^\d{1,2}(\.\d{1,2})?$/.test(form.rate)) errors.rate = "invalid";
   if (form.maturity && !DATE_RE.test(form.maturity)) errors.maturity = "invalid";
+  if (kind.template === "fx" && !form.editing) { // 외화 통장: 통화·외화 금액·환율이 있어야 원화 금액이 생김 (명세 8-7)
+    const cur = currencyOf(form.currency);
+    if (!cur) errors.currency = "empty";
+    else {
+      const amt = parseDecimal(form.fxAmt || "", cur.dec), rate = parseDecimal(form.fxRate || "", 4);
+      if (amt === null) errors.fxAmt = form.fxAmt ? "invalid" : "empty";
+      if (rate === null || rate === 0) errors.fxRate = form.fxRate ? "invalid" : "empty";
+      if (amt !== null && rate) { const w = fxToWon(amt, rate, cur.dec); if (w === null || checkAmount(w, false)) errors.fxAmt = "tooLarge"; else delete errors.amount; }
+    }
+  }
   return errors;
 }
 
 // 새 자산 만들기 → 새 기록 (원래 기록은 건드리지 않음). choice: null(질문 없음) | "fill" | "now"
+// 외화 통장 양식의 원화 금액 (명세 8-7). 칸이 틀리면 null
+function fxWonOf(form) {
+  const cur = currencyOf(form.currency);
+  if (!cur) return null;
+  const amt = parseDecimal(form.fxAmt || "", cur.dec), rate = parseDecimal(form.fxRate || "", 4);
+  return amt === null || !rate ? null : fxToWon(amt, rate, cur.dec);
+}
 export function addAsset(state, form, thisMonth, kind, choice, newId) {
   const errors = checkForm(form, thisMonth, kind);
   if (Object.keys(errors).length) throw new Error(`입력 오류: ${Object.keys(errors).join(", ")}`);
-  const amount = parseAmountText(form.amount);
+  const amount = kind.template === "fx" ? fxWonOf(form) : parseAmountText(form.amount);
   const fields = {};
   for (const f of TEMPLATE_FIELDS[kind.template] || []) {
     if (!form[f]) continue;
@@ -109,6 +128,14 @@ export function addAsset(state, form, thisMonth, kind, choice, newId) {
     memo: form.memo?.trim() || null,
     ...Object.fromEntries(Object.entries(fields).filter(([k]) => k !== "initialLoan")),
   };
+  // 외화 통장 (명세 8-7): 통화와 이번 달 외화 금액·환율. 원화 기록은 위 amount(= fxToWon)와 같음
+  if (kind.template === "fx") {
+    const cur = currencyOf(form.currency);
+    const amt = parseDecimal(form.fxAmt, cur.dec), rate = parseDecimal(form.fxRate, 4);
+    asset.currency = cur.code;
+    asset.fx = { [thisMonth]: { amt, rate } };
+    if (asset.records[thisMonth] !== fxToWon(amt, rate, cur.dec)) throw new Error("원화 금액이 맞지 않음");
+  }
   // 원금 (명세 8-5): 원금 칸이 있는 양식에서 적었으면 이번 달 원금으로
   if (form.principal && PRINCIPAL_FORM.has(kind.template)) asset.principal = { [thisMonth]: parseAmountText(form.principal) };
   const q = questionFor(state, form, thisMonth, kind);
@@ -130,7 +157,7 @@ export function updateAsset(state, id, form, thisMonth) {
   if (i < 0) throw new Error("자산 없음");
   const old = state.assets[i];
   const kind = state.kinds.find((k) => k.id === old.kindId);
-  const errors = checkForm({ ...form, amount: "0" }, thisMonth, kind);
+  const errors = checkForm({ ...form, amount: "0", editing: true }, thisMonth, kind);
   if (Object.keys(errors).length) throw new Error(`입력 오류: ${Object.keys(errors).join(", ")}`);
   const next = { ...old, name: form.name.trim(), openDate: form.openDate || null, company: form.company?.trim() || null, memo: form.memo?.trim() || null };
   for (const f of TEMPLATE_FIELDS[kind.template] || []) {

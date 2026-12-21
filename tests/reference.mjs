@@ -104,6 +104,24 @@ function validateAsset(asset, isDebt = false) {
       if (v < 0 || BigInt(v) >= LIMIT) throw new Error("principal out of range at " + key);
     }
   }
+  // ver 0.07: currency (absent/undefined = 원화 자산) must be in the 8-7 table;
+  // fx (absent/undefined = none) must be a plain object, needs currency, months in range,
+  // each entry converts (refFxToWon !== null) and equals records[month] exactly.
+  const cur = asset.currency;
+  if (cur !== undefined && !Object.prototype.hasOwnProperty.call(REF_FX_DECIMALS, cur)) throw new Error("bad currency: " + String(cur));
+  const fx = asset.fx;
+  if (fx !== undefined) {
+    if (fx === null || typeof fx !== "object" || Array.isArray(fx)) throw new Error("bad fx");
+    if (cur === undefined) throw new Error("fx without currency");
+    const dec = REF_FX_DECIMALS[cur];
+    for (const key of Object.keys(fx)) {
+      if (!isDataMonth(key)) throw new Error("bad fx month: " + key);
+      const e = fx[key];
+      const won = e !== null && typeof e === "object" ? refFxToWon(e.amt, e.rate, dec) : null;
+      if (won === null) throw new Error("fx not convertible at " + key);
+      if (!Object.prototype.hasOwnProperty.call(recs, key) || recs[key] !== won) throw new Error("records differ from fx at " + key);
+    }
+  }
   // ver 0.06: excluded (absent/undefined = false) must be a boolean
   const ex = asset.excluded;
   if (ex !== undefined && ex !== true && ex !== false) throw new Error("bad excluded: " + String(ex));
@@ -517,4 +535,25 @@ export function refGain(asset, month) {
     diff: Number(diff),
     pctTenths: pct === null ? null : Number(pct),
   };
+}
+
+// ---- 8-7 foreign currency ----------------------------------------------------------
+// currency -> decimals (spec 8-7 table)
+export const REF_FX_DECIMALS = Object.freeze({
+  USD: 2, JPY: 0, EUR: 2, CNY: 2, GBP: 2, AUD: 2, CAD: 2, CHF: 2, HKD: 2, SGD: 2,
+});
+// amt >= 0 and rate >= 1 must be safe integers (Number); dec a non-negative integer
+// (the formula is defined for any dec; the table only uses 0 and 2).
+// won = round_half_up(amt * rate / (10^dec * 10000)), all BigInt; null when not a safe integer.
+export function refFxToWon(amt, rate, dec) {
+  if (typeof amt !== "number" || !Number.isSafeInteger(amt) || amt < 0) return null;
+  if (typeof rate !== "number" || !Number.isSafeInteger(rate) || rate < 1) return null;
+  if (typeof dec !== "number" || !Number.isSafeInteger(dec) || dec < 0 || dec > 3) return null; // 명세 8-7: dec는 0~3 (ver 0.07 보충)
+  let den = 10000n;
+  for (let i = 0; i < dec; i++) den *= 10n;
+  const num = BigInt(amt) * BigInt(rate);
+  let q = num / den;
+  if ((num % den) * 2n >= den) q += 1n;
+  if (q > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(q);
 }

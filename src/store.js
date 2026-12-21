@@ -11,6 +11,7 @@ export function emptyState() {
     settings: { showDebt: false },
     kinds: [
       { id: "k-bank", name: "통장", group: "life", template: "bank" },
+      FX_KIND,
       { id: "k-deposit", name: "예금", group: "life", template: "deposit" },
       { id: "k-savings", name: "적금", group: "life", template: "savings" },
       { id: "k-cash", name: "현금", group: "life", template: "cash" },
@@ -28,12 +29,22 @@ export function emptyState() {
   };
 }
 
+// 외화 통장 종류 (ver 0.25에서 더함). 예전 기록에는 없어서 읽을 때 통장 바로 뒤에 넣는다
+export const FX_KIND = { id: "k-fx", name: "외화 통장", group: "life", template: "fx" };
+export function withDefaultKinds(state) {
+  if (!state || !Array.isArray(state.kinds) || state.kinds.some((k) => k.template === "fx" || k.id === FX_KIND.id)) return state;
+  const i = state.kinds.findIndex((k) => k.id === "k-bank");
+  const kinds = [...state.kinds];
+  kinds.splice(i >= 0 ? i + 1 : 0, 0, { ...FX_KIND });
+  return { ...state, kinds };
+}
+
 // 읽기: 없으면 빈 기록, 깨졌으면 null (앱이 알리고 아무것도 덮어쓰지 않음)
 export function loadState(storage = globalThis.localStorage) {
   const text = storage.getItem(KEY);
   if (text === null) return emptyState();
   try {
-    const state = JSON.parse(text);
+    const state = withDefaultKinds(JSON.parse(text));
     validateState(state);
     return state;
   } catch {
