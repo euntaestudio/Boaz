@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.26";
+const VERSION = "0.27";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -1072,7 +1072,8 @@ function fxLine(a, m) {
   const ms = Object.keys(a.fx || {}).filter((x) => x <= m).sort();
   if (!ms.length) return null;
   const f = a.fx[ms.at(-1)];
-  return h("div", { class: "fx-lines" }, Object.entries(f).map(([c, v]) =>
+  const order = [...a.currencies.filter((c) => f[c]), ...Object.keys(f).filter((c) => !a.currencies.includes(c))];
+  return h("div", { class: "fx-lines" }, order.map((c) => [c, f[c]]).map(([c, v]) =>
     h("div", { class: "home-change" }, h("span", { class: "lb", text: `${amtText(v.amt, c)} ${c} · 환율 ${rateText(v.rate)}원` }))));
 }
 function detailScreen() {
@@ -1269,7 +1270,14 @@ function fxBlock(rows, opt) {
         group.append(h("div", { class: "frow" }, line(opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, a.field)),
           h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note));
       }
-      if (opt.editCurrencies && rows.length > 1) group.append(h("button", { class: "text-btn fx-del", text: "이 통화 빼기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } }));
+      if (opt.editCurrencies && rows.length > 1) {
+        // 보이는 순서 바꾸기·빼기 (Tae 2026.12.21 월). 맨 위·맨 아래에서는 회색으로 두어 자리가 움직이지 않게
+        const move = (d) => { const [x] = rows.splice(i, 1); rows.splice(i + d, 0, x); paint(); opt.onChange(); };
+        group.append(h("div", { class: "fx-acts" },
+          h("button", { class: "text-btn", text: "위로", disabled: i === 0, onclick: () => move(-1) }),
+          h("button", { class: "text-btn", text: "아래로", disabled: i === rows.length - 1, onclick: () => move(1) }),
+          h("button", { class: "text-btn", text: "이 통화 빼기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } })));
+      }
       kids.push(group);
     });
     if (opt.editCurrencies && rows.length < CURRENCIES.length) kids.push(h("button", { class: "text-btn fx-add", text: "+ 통화 더하기", onclick: () => {
@@ -1517,19 +1525,19 @@ function openQuestionSheet(q, now) {
 
 // 입력 중(키보드가 떠 있을 때)에는 화면 아래 고정 버튼을 숨겨, 키보드 위아래로 떠다니지 않게 한다
 document.addEventListener("focusin", (e) => { if (e.target.matches("input, textarea")) document.body.classList.add("typing"); });
-// 금액·숫자 칸을 누르면 적힌 숫자 전체를 골라 둠: 바로 치면 새로 적히고, 지우기 한 번에 비워짐 (Tae 2026.12.21 월)
+// 숫자 칸을 누르면 칸을 비우고 원래 값은 회색 안내 글씨로 둠. 치면 새로 적히고, 아무것도 안 치고 나가면 원래 값으로 돌아감 (Weighly와 같은 방식, Tae 2026.12.21 월)
 const NUM_INPUT = 'input[inputmode="numeric"], input[inputmode="decimal"]';
-const selectAll = (el) => { if (document.activeElement === el && el.value) try { el.setSelectionRange(0, el.value.length); } catch {} };
 document.addEventListener("focusin", (e) => {
   const el = e.target;
-  if (!el.matches(NUM_INPUT)) return;
-  el.dataset.focusAt = String(Date.now());
-  setTimeout(() => selectAll(el), 0);
+  if (!el.matches?.(NUM_INPUT) || !el.value) return;
+  el.dataset.old = el.value; el.dataset.ph = el.getAttribute("placeholder") || "";
+  el.setAttribute("placeholder", el.value); el.value = "";
 });
-// 누른 손을 뗄 때 커서가 다시 놓이므로, 막 누른 칸이면 그때 한 번 더 전체를 고름
-document.addEventListener("click", (e) => {
+document.addEventListener("focusout", (e) => {
   const el = e.target;
-  if (el.matches?.(NUM_INPUT) && Date.now() - Number(el.dataset.focusAt || 0) < 600) selectAll(el);
+  if (!el.matches?.(NUM_INPUT) || el.dataset.old == null) return;
+  if (el.value === "") { el.value = el.dataset.old; el.dispatchEvent(new Event("input", { bubbles: true })); }
+  el.setAttribute("placeholder", el.dataset.ph); delete el.dataset.old; delete el.dataset.ph;
 });
 document.addEventListener("focusout", (e) => { if (e.target.matches("input, textarea")) setTimeout(() => { if (!document.activeElement?.matches("input, textarea")) { document.body.classList.remove("typing"); window.scrollBy(0, 0); } }, 50); });
 
