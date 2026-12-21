@@ -16,7 +16,7 @@ export function emptyState() {
       { id: "k-deposit", name: "예금", group: "life", template: "deposit" },
       { id: "k-savings", name: "적금", group: "life", template: "savings" },
       { id: "k-cash", name: "현금", group: "life", template: "cash" },
-      { id: "k-invest", name: "주식", group: "life", template: "invest" },
+      { id: "k-invest", name: "투자", group: "life", template: "invest" }, // 주식·펀드·코인·금 (검토 3차 Tae 2026.12.19 토, 이름 바꿈 2026.12.22 화)
       { id: "k-isa", name: "ISA", group: "life", template: "isa" },
       { id: "k-pension", name: "연금저축", group: "retire", template: "pension", desc: "세액공제를 받는 연금저축 계좌예요." },
       { id: "k-irp", name: "IRP", group: "retire", template: "pension", desc: "세액공제를 받는 개인형 퇴직연금 계좌예요." },
@@ -33,7 +33,10 @@ export function emptyState() {
 // 외화 통장 종류 (ver 0.25에서 더함). 예전 기록에는 없어서 읽을 때 통장 바로 뒤에 넣는다
 export const FX_KIND = { id: "k-fx", name: "외화 통장", group: "life", template: "fx" };
 export function withDefaultKinds(state) {
-  if (!state || !Array.isArray(state.kinds) || state.kinds.some((k) => k.template === "fx" || k.id === FX_KIND.id)) return state;
+  if (!state || !Array.isArray(state.kinds)) return state;
+  // 기본 종류 '주식'은 '투자'로 (코인·금도 같은 양식). 이름을 직접 바꾼 경우는 그대로
+  if (state.kinds.some((k) => k.id === "k-invest" && k.name === "주식")) state = { ...state, kinds: state.kinds.map((k) => (k.id === "k-invest" && k.name === "주식" ? { ...k, name: "투자" } : k)) };
+  if (state.kinds.some((k) => k.template === "fx" || k.id === FX_KIND.id)) return state;
   const i = state.kinds.findIndex((k) => k.id === "k-bank");
   const kinds = [...state.kinds];
   kinds.splice(i >= 0 ? i + 1 : 0, 0, { ...FX_KIND });

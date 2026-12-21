@@ -132,3 +132,12 @@ test("원화(KRW)도 외화 통장에: 환율 1원 고정, 원화 = 적은 금�
   // 원화 칸에 소수는 안 됨 (소수 자리 0)
   assert.ok(checkForm({ name: "x", fxRows: [{ currency: "KRW", amt: "1.5", rate: "1" }] }, "2026-12", fxKind(s)).fxRows);
 });
+
+test("기본 종류 '주식'은 읽을 때 '투자'로, 직접 바꾼 이름은 그대로", () => {
+  const s = emptyState();
+  assert.equal(s.kinds.find((k) => k.id === "k-invest").name, "투자");
+  const old = { ...s, kinds: s.kinds.map((k) => (k.id === "k-invest" ? { ...k, name: "주식" } : k)) };
+  assert.equal(withDefaultKinds(old).kinds.find((k) => k.id === "k-invest").name, "투자");
+  const mine = { ...s, kinds: s.kinds.map((k) => (k.id === "k-invest" ? { ...k, name: "증권 계좌" } : k)) };
+  assert.equal(withDefaultKinds(mine).kinds.find((k) => k.id === "k-invest").name, "증권 계좌");
+});

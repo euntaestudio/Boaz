@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.32";
+const VERSION = "0.33";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -916,7 +916,7 @@ function openGoalSheet(g) {
   const err = h("p", { class: "err hidden" });
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
   const body = h("div", {});
-  const help = { net: "지금 순자산이 목표 금액에 얼마나 가까운지 보여요.", period: "기간 동안 늘어난 순자산을 모은 금액으로 세요. 주식이 오른 만큼도 들어가요. 기간이 끝나면 끝 달 결과로 멈춰요." };
+  const help = { net: "지금 순자산이 목표 금액에 얼마나 가까운지 보여요.", period: "기간 동안 늘어난 순자산을 모은 금액으로 세요. 주식·코인이 오른 만큼도 들어가요. 기간이 끝나면 끝 달 결과로 멈춰요." };
   const months = []; const base = monthIndex(now);
   for (let i = base + 12; i >= base - 36; i--) months.push(monthString(i));
   const paint = () => {
