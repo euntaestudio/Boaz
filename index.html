@@ -30,11 +30,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 화면 */
 .screen { min-height: 100vh; padding-top: max(env(safe-area-inset-top), 47px); } /* 안전 영역 값이 0으로 오는 기기에서도 상태 표시줄과 겹치지 않게 */
-.screen.fit { min-height: 0; height: 100dvh; overflow: hidden; } /* .screen의 min-height 100vh가 이기면 넘쳐서 스크롤됨 */
+.screen.fit { min-height: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+.screen.fit > * { flex: none; }
+.screen.fit > .home-btn { flex: 1; display: flex; align-items: center; margin-top: 0 !important; } /* 버튼은 위 소계와 아래 탭 바 사이 한가운데 (Tae 2026.12.21 월) */ /* .screen의 min-height 100vh가 이기면 넘쳐서 스크롤됨 */
 .mask i { position: relative; display: inline-block; font-style: normal; }
 .mask i b { visibility: hidden; font-weight: inherit; }
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
-.screen.tabbed { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+.screen.tabbed { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
 .topbar { padding: 0 15px 0 10px; height: 30px; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
@@ -88,11 +90,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .big-btn:disabled .arrow { color: var(--bg); }
 
 /* 하단 탭 */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(90px + env(safe-area-inset-bottom)); padding: 10px 10px env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); }
-.tabbar button { flex: 1; display: flex; justify-content: center; align-items: flex-start; }
-.tabbar .tab { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 20px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(64px + env(safe-area-inset-bottom)); padding: 8px 8px calc(6px + env(safe-area-inset-bottom)); display: flex; background: var(--bg); border-top: 1px solid var(--line); } /* Weighly와 같은 탭 바: 위 8 · 아래 6 + 안전 영역, 탭 높이 49 (Tae 2026.12.21 월) */
+.tabbar button { flex: 1; display: flex; justify-content: center; align-items: center; }
+.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 20px; min-height: 48px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
 .tabbar .tab svg { stroke: var(--light); }
-.tabbar .on .tab { color: var(--ink); }
+.tabbar .on .tab { color: var(--ink); font-weight: 600; }
+.tabbar .tab svg { width: 24px; height: 24px; }
 .tabbar .on .tab svg { stroke: var(--ink); }
 
 /* 홈 (임시) */
