@@ -7,8 +7,9 @@ import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, chang
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME } from "./assetadd.js";
 import { demoState } from "./demo.js";
+import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.13";
+const VERSION = "0.14";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -363,8 +364,9 @@ function download(name, text, type) {
 }
 
 // 아래에서 올라오는 창 (손잡이를 잡고 내리면 닫힘)
-function openSheet(children) {
-  const close = () => { back.remove(); sheet.remove(); };
+function openSheet(children, onClose) {
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; back.remove(); sheet.remove(); onClose?.(); };
   const back = h("div", { class: "sheet-back", onclick: () => close() });
   const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, h("div", { class: "handle" }), children(close));
   let y0 = null;
@@ -504,6 +506,94 @@ async function checkBackupNag() {
   if (st.bkNag === false || days < 30 || (st.bkSnooze && st.bkSnooze > tk)) return;
   const v = await ask("백업할 때가 됐어요.", "마지막 백업 후 30일이 지났어요. 백업 파일은 ‘다운로드’ 폴더에 두고, 새로 백업하면 예전 파일은 지워 주세요.", [{ label: "30일 뒤 다시 알림", value: false }, { label: "지금 백업", value: true, primary: true }]);
   if (v) exportBackup(); else try { saveSettings({ bkSnooze: addDaysStr(tk, 30) }); } catch {}
+}
+
+// ---------- 만기 알림 (앱을 열 때, 만기일이 지난 자산을 하나씩) ----------
+const eunNeun = (w) => (iGa(w) === "이" ? "은" : "는");
+function amountRow(label, initial) {
+  const kor = h("div", { class: "kor", text: korOf(initial) });
+  const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": label, value: initial, maxlength: 17,
+    oninput: (e) => { e.target.value = groupDigits(e.target.value); kor.textContent = korOf(e.target.value); } });
+  return { input, el: h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: label }), h("div", { class: "field" }, input, unit("u18"))), kor) };
+}
+function sheetDone(build) {
+  return new Promise((resolve) => { let result = null; openSheet((close) => build((v) => { result = v; close(); }), () => resolve(result)); });
+}
+async function checkMaturities() {
+  if (demo) return;
+  const asked = new Set();
+  for (;;) {
+    const today = todayStr(), month = thisMonth();
+    const a = dueMaturities(state, today).find((x) => !asked.has(x.id));
+    if (!a) return;
+    asked.add(a.id);
+    await maturityFlow(a, today, month);
+  }
+}
+async function maturityFlow(a, today, month) {
+  const kind = state.kinds.find((k) => k.id === a.kindId);
+  const cur = value(a, month);
+  const curText = cur ? groupDigits(String(cur.value)) : "";
+  const pick = await sheetDone((done) => [
+    h("div", { class: "meta", text: `만기일 ${dateKo(a.maturity)} · ${kind.name}` }),
+    h("div", { class: "q" }, `${a.name}${iGa(a.name)} 만기되었어요.`, h("br"), "만기 금액은 어떻게 처리했나요?"),
+    h("button", { class: "choice", onclick: () => done("receive") },
+      h("span", { class: "top" }, h("span", { text: "입출금 통장으로 받았어요" }), h("span", { class: "ar", text: "→" })),
+      h("span", { class: "d", text: `받은 통장에 금액을 더하고, 이 ${kind.name}${eunNeun(kind.name)} 정리해요.` })),
+    h("button", { class: "choice", onclick: () => done("reinvest") },
+      h("span", { class: "top" }, h("span", { text: "재예치했어요" }), h("span", { class: "ar", text: "→" })),
+      h("span", { class: "d", text: "재예치한 금액과 새 만기일만 수정해요." })),
+    h("button", { class: "choice", onclick: () => done("later") },
+      h("span", { class: "top" }, h("span", { text: "아직 해지하지 않았어요" }), h("span", { class: "ar", text: "→" })),
+      h("span", { class: "d", text: "다음 달에 다시 알려 드릴게요." })),
+  ]);
+  if (pick === "later") { try { commitState(remindNextMonth(state, a.id, month), "다음 달에 다시 알려 드릴게요."); } catch { toast("저장하지 못했어요."); } return; }
+  if (pick === "receive") {
+    const banks = receivingBanks(state, month);
+    if (!banks.length) { await ask("받을 통장이 없어요.", "자산 탭에서 입출금 통장을 먼저 추가해 주세요. 다음에 앱을 열면 다시 물어볼게요.", [{ label: "확인", value: true, primary: true }]); return; }
+    let sel = banks[0].id;
+    const amt = amountRow("받은 금액", curText);
+    const err = h("p", { class: "err hidden" });
+    const list = h("div", { class: "bank-list" });
+    const drawList = () => list.replaceChildren(...banks.map((b) => h("button", { class: "bank-opt" + (b.id === sel ? " on" : ""), "aria-pressed": String(b.id === sel), onclick: () => { sel = b.id; drawList(); } },
+      h("span", { class: "nm", text: b.name }), h("span", { class: "ck", text: b.id === sel ? "✓" : "" }))));
+    drawList();
+    await sheetDone((done) => [
+      h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
+      h("div", { class: "q", text: "어느 통장으로 받았나요?" }),
+      list, amt.el, err,
+      h("button", { class: "big-btn", onclick: () => {
+        const v = parseAmountText(amt.input.value);
+        if (!v) { err.textContent = "받은 금액을 적어 주세요."; err.classList.remove("hidden"); return; }
+        try { commitState(receiveMaturity(state, a.id, sel, v, month), `${a.name}${eunNeun(a.name)} 정리하고 통장에 더했어요.`); done(true); }
+        catch (e) { err.textContent = String(e.message).includes("이번 달 시작") ? "이번 달에 추가한 자산이라 정리할 수 없어요. 편집에서 삭제해 주세요." : "저장하지 못했어요. 금액을 확인해 주세요."; err.classList.remove("hidden"); }
+      } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
+    ]);
+    return;
+  }
+  if (pick === "reinvest") {
+    const amt = amountRow("재예치한 금액", curText);
+    let newDate = "";
+    const shown = h("span", { class: "shown ph", text: "선택" });
+    const dateRow = h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "새 만기일" }),
+      h("div", { class: "field" }, shown, h("button", { class: "date-btn", "aria-label": "새 만기일", onclick: () => openDatePicker(newDate || null, null, (v) => { newDate = v || ""; shown.textContent = v ? dateDot(v) : "선택"; shown.classList.toggle("ph", !v); }) }))));
+    const err = h("p", { class: "err hidden" });
+    await sheetDone((done) => [
+      h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
+      h("div", { class: "q", text: "재예치한 금액과 새 만기일" }),
+      amt.el, dateRow, err,
+      h("button", { class: "big-btn", onclick: () => {
+        const v = parseAmountText(amt.input.value);
+        if (!v) { err.textContent = "재예치한 금액을 적어 주세요."; err.classList.remove("hidden"); return; }
+        if (!newDate || newDate <= today) { err.textContent = "새 만기일은 오늘 이후로 선택해 주세요."; err.classList.remove("hidden"); return; }
+        try { commitState(reinvestMaturity(state, a.id, v, newDate, month, today), "재예치한 금액과 새 만기일을 저장했어요."); done(true); }
+        catch { err.textContent = "저장하지 못했어요. 금액을 확인해 주세요."; err.classList.remove("hidden"); }
+      } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
+    ]);
+  }
+}
+function commitState(next, message) {
+  saveState(next, storage); state = next; render(); if (message) toast(message);
 }
 
 // ---------- 매달 입력 ----------
@@ -1066,7 +1156,7 @@ function render() {
 }
 
 render();
-setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 1500);
+setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(async () => { s.remove(); await checkMaturities(); checkBackupNag(); }, 300); }, 1500);
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
 

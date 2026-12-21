@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/cases.test.mjs tests/fuzz.test.mjs tests/backup.test.mjs tests/monthly.test.mjs tests/assetadd.test.mjs tests/close.test.mjs tests/format.test.mjs"
+    "test": "node --test tests/cases.test.mjs tests/fuzz.test.mjs tests/backup.test.mjs tests/monthly.test.mjs tests/assetadd.test.mjs tests/close.test.mjs tests/format.test.mjs tests/maturity.test.mjs"
   }
 }
