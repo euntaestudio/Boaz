@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.30";
+const VERSION = "0.31";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -1293,6 +1293,7 @@ async function fillRate(row, done) {
   if (row.currency !== code) return;
   if (!r) row.note = "환율을 받아 오지 못했어요. 직접 적어 주세요.";
   else {
+    row.ref = r.rate4;
     if (row.rateAuto || !row.rate) { row.rate = rateText(r.rate4); row.rateAuto = true; }
     row.note = `유럽중앙은행 기준 ${r.date.replace(/-/g, ".")} 환율이에요. 다르면 고쳐 주세요.`;
   }
@@ -1306,8 +1307,13 @@ function fxBlock(rows, opt) {
     for (const row of rows) if (row.els) {
       const w = rowWon(row);
       row.els.won.textContent = opt.amounts && w !== null && row.currency !== "KRW" ? `원화 ${won(w)}원` : "";
-      row.els.note.textContent = row.note || "";
-      row.els.note.classList.toggle("hidden", !row.note);
+      // 적은 환율이 오늘 환율과 20% 넘게 다르면 알림 (원화 금액을 환율 칸에 적는 실수 막기, Tae 2026.12.21 월)
+      const r4 = parseDecimal(row.rate || "", 4);
+      const off = row.currency !== "KRW" && row.ref && r4 && Math.abs(r4 - row.ref) * 5 > row.ref;
+      const msg = off ? `오늘 환율(${rateText(row.ref)}원)과 많이 달라요. 확인해 주세요.` : row.note || "";
+      row.els.note.textContent = msg;
+      row.els.note.classList.toggle("hidden", !msg);
+      row.els.note.classList.toggle("bad", !!off);
     }
     const ws = rows.map(rowWon);
     totalEl.textContent = opt.amounts && rows.length > 1 && ws.every((w) => w !== null) ? `원화 합계 ${won(ws.reduce((s, w) => s + w, 0))}원` : "";
@@ -1316,7 +1322,13 @@ function fxBlock(rows, opt) {
     if (row.els && document.activeElement !== row.els.rate) row.els.rate.value = row.rate || "";
     upd(); opt.onChange();
   };
-  const fetchIfNeeded = (row) => { if (opt.fetch && row.rateAuto && row.fetched !== row.currency) fillRate(row, done); };
+  const fetchIfNeeded = (row) => {
+    if (opt.fetch && row.rateAuto && row.fetched !== row.currency) return fillRate(row, done);
+    if (opt.amounts && row.currency !== "KRW" && row.refFor !== row.currency) { // 고쳐 쓰는 칸도 오늘 환율을 기준으로 알림만
+      const code = row.currency; row.refFor = code;
+      fetchRate(code).then((r) => { if (r && row.currency === code) { row.ref = r.rate4; upd(); } });
+    }
+  };
   const input = (row, key, label, unitText) => {
     const el = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, value: row[key] || "", maxlength: 20,
       placeholder: key === "amt" ? opt.placeholders?.[row.currency] || "" : "",
@@ -1371,7 +1383,7 @@ function fxBlock(rows, opt) {
       const group = h("div", { class: "fx-row" });
       if (opt.editCurrencies) {
         const sel = h("select", { "aria-label": `통화 ${i + 1}`, onchange: (e) => {
-          row.currency = e.target.value; row.rate = ""; row.rateAuto = true; row.note = ""; row.touched = true;
+          row.currency = e.target.value; row.rate = ""; row.rateAuto = true; row.note = ""; row.touched = true; row.ref = null;
           row.amt = row.amt ? groupDecimal(row.amt, decOf(row.currency)) : "";
           paint(); opt.onChange(); fetchIfNeeded(row);
         } }, CURRENCIES.map((c) => h("option", { value: c.code, text: `${c.code} · ${c.name}`, ...(c.code === row.currency ? { selected: true } : {}), ...(used.has(c.code) ? { disabled: true } : {}) })));
@@ -1383,11 +1395,12 @@ function fxBlock(rows, opt) {
         const krw = row.currency === "KRW";
         const amtLb = opt.editCurrencies ? (krw ? opt.amtLabel.replace("외화", "원화") : opt.amtLabel) : krw ? "원화 금액" : `${row.currency} 금액`;
         const a = input(row, "amt", amtLb, krw ? "원" : row.currency);
-        const r = input(row, "rate", opt.editCurrencies ? "환율" : `${row.currency} 환율`, "원");
+        const rateLb = opt.editCurrencies ? `환율 (1 ${row.currency})` : `${row.currency} 환율`;
+        const r = input(row, "rate", rateLb, "원");
         row.els = { rate: r.el, won: h("div", { class: "kor" }), note: h("div", { class: "note" }) };
         // 원화는 환율 칸 없이 금액만 (원화 = 적은 금액)
         group.append(...[h("div", { class: "frow" }, line(amtLb, a.field), krw ? row.els.note : null),
-          krw ? null : h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note)].filter(Boolean));
+          krw ? null : h("div", { class: "frow" }, line(rateLb, r.field), row.els.won, row.els.note)].filter(Boolean));
       }
       if (opt.editCurrencies && rows.length > 1) {
         group.append(h("div", { class: "fx-acts" },
@@ -1679,12 +1692,22 @@ setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity 
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
 
-// 더 볼 내용이 없는 화면(홈)은 끌어도 움직이지 않게 (공통 규칙 20, Weighly와 같은 방식)
+// 더 볼 내용이 없는 화면과 창은 끌어도 움직이지 않게 (공통 규칙 20, Tae 2026.12.21 월). 넘치는 곳(긴 목록, 긴 창)만 스크롤
+function canScroll(el) {
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    if (n.scrollHeight > n.clientHeight + 1) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === "auto" || oy === "scroll") return true;
+    }
+  }
+  const root = document.scrollingElement || document.documentElement;
+  return !document.querySelector(".sheet") && root.scrollHeight > window.innerHeight + 1;
+}
 document.addEventListener("touchmove", (e) => {
-  const tg = e.target;
-  if (!tg.closest || !tg.closest(".screen.fit") || tg.closest("input, textarea")) return;
   if (e.touches && e.touches.length > 1) return;
-  e.preventDefault();
+  const tg = e.target;
+  if (!tg.closest || tg.closest("input, textarea, select")) return;
+  if (!canScroll(tg)) e.preventDefault();
 }, { passive: false });
 
 // 화면 왼쪽 끝에서 오른쪽으로 밀면 이전 화면 (아이폰처럼). 입력·편집 중인 화면(매달 입력, 자산 추가·편집)은 빼요 (Tae 2026.12.21 월)

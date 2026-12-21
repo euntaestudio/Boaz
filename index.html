@@ -29,7 +29,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hidden { display: none !important; }
 
 /* 화면 */
-.screen { min-height: 100vh; padding-top: max(env(safe-area-inset-top), 47px); } /* 안전 영역 값이 0으로 오는 기기에서도 상태 표시줄과 겹치지 않게 */
+.screen { min-height: 100dvh; padding-top: max(env(safe-area-inset-top), 47px); } /* 안전 영역 값이 0으로 오는 기기에서도 상태 표시줄과 겹치지 않게 */
 .screen.fit { min-height: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
 .screen.fit > * { flex: none; }
 .screen.fit > .home-btn { flex: 1; display: flex; align-items: center; margin-top: 0 !important; } /* 버튼은 위 소계와 아래 탭 바 사이 한가운데 (Tae 2026.12.21 월) */ /* .screen의 min-height 100vh가 이기면 넘쳐서 스크롤됨 */
@@ -93,7 +93,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 하단 탭 */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 0 8px; /* 아이콘·글자 묶음을 윗선과 화면 맨 아래 사이 한가운데에 (Tae 2026.12.21 월) */ display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
-.tabbar button { flex: 1; display: flex; justify-content: center; align-items: center; }
+.tabbar button { flex: 1; align-self: stretch; display: flex; justify-content: center; align-items: center; } /* 누르는 영역: 탭 칸 전체 (Tae 2026.12.21 월) */
 .tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 41px; justify-content: center; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
 .tabbar .tab svg { stroke: var(--light); }
 .tabbar .on .tab { color: var(--ink); font-weight: 600; }
@@ -190,13 +190,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .frow .field .shown.ph { color: var(--light); }
 .sel-field { position: relative; }
 .sel-field select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
-.field .u18.cur { width: auto; padding-left: 5px; text-align: right; font-size: 15px; }
+.field .u18.cur { width: auto; padding-left: 5px; text-align: right; } /* USD·EUR도 '원'과 같은 18 (Tae 2026.12.21 월) */
 .frow .field .u18.cur { margin-right: 15px; }
 .fx-row + .fx-row { border-top: 1px solid var(--line); }
+.asset .fx-row { padding: 5px 0 15px; } /* 매달 입력: 통화 사이 줄 위아래 15씩 */
+.fx-block .fx-total { padding-right: 15px; } /* 원화 합계 끝도 위 '원화 ○원' 줄과 같은 x */
 .fx-block .text-btn.fx-add { display: block; margin: 10px 0 15px auto; }
 .fx-acts { display: flex; justify-content: flex-end; gap: 20px; margin: 0 0 5px; }
 .fx-lb { display: flex; align-items: center; gap: 10px; }
-.grip { display: inline-flex; width: 30px; height: 30px; margin: -5px -5px -5px -5px; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+.grip { display: inline-flex; width: 50px; height: 50px; margin: -15px -15px -15px -15px; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .fx-block.sorting .fx-row { position: relative; transition: transform .2s; }
 .fx-block.sorting .fx-row.dragging { z-index: 5; transition: none; background: var(--bg); box-shadow: 0 5px 20px rgba(0,0,0,.12); }
 .fx-block .fx-total:empty, .fx-block .note:empty { display: none; }
