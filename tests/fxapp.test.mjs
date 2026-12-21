@@ -141,3 +141,13 @@ test("기본 종류 '주식'은 읽을 때 '투자'로, 직접 바꾼 이름은 
   const mine = { ...s, kinds: s.kinds.map((k) => (k.id === "k-invest" ? { ...k, name: "증권 계좌" } : k)) };
   assert.equal(withDefaultKinds(mine).kinds.find((k) => k.id === "k-invest").name, "증권 계좌");
 });
+
+test("새 종류 데이터 검사: 양식은 정해진 것만, 부채 양식은 부채 묶음에만", async () => {
+  const { validateState } = await import("../src/backup.js");
+  const s = emptyState();
+  validateState({ ...s, kinds: [...s.kinds, { id: "k-x", name: "코인", group: "life", template: "invest" }] });
+  validateState({ ...s, kinds: [...s.kinds, { id: "k-y", name: "ISA (노후)", group: "retire", template: "isa" }] });
+  assert.throws(() => validateState({ ...s, kinds: [...s.kinds, { id: "k-x", name: "코인", group: "life", template: "crypto" }] }));
+  assert.throws(() => validateState({ ...s, kinds: [...s.kinds, { id: "k-x", name: "빚", group: "life", template: "debt" }] }));
+  assert.throws(() => validateState({ ...s, kinds: [...s.kinds, { id: "k-x", name: " ", group: "life", template: "etc" }] }));
+});

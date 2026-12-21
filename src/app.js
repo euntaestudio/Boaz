@@ -5,12 +5,12 @@ import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRan
 import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain, checkAmount, goalProgress } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded, fxEntryOf } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded, fxEntryOf, KIND_DESC } from "./assetadd.js";
 import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.34";
+const VERSION = "0.35";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -175,7 +175,10 @@ function homeChart(now) {
   if (!dense) xs.forEach((x) => add("line", { x1: x, x2: x, y1: 0, y2: H, stroke: "#E8E6E1" }));
   add("line", { x1: 0.5, x2: 0.5, y1: 0, y2: H, stroke: "#8A8883" });
   add("line", { x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5, stroke: "#8A8883" });
-  const yLabels = h("div", { class: "chart-y" }, ticks.map((v) => h("span", { style: `top:${((y(v) / H) * 100).toFixed(3)}%`, text: hideAmounts ? "" : axisLabel(v) })));
+  // 세로축 글씨: 첫 글자를 위 구분선 시작(x 25)에 맞추고 그래프는 가장 긴 글씨 오른쪽부터 (Tae 2026.12.22 화)
+  const yLabels = h("div", { class: "chart-y" },
+    ticks.map((v) => h("span", { class: "sz", text: axisLabel(v) })), // 열 너비만 잡는 보이지 않는 글씨 (숨기기를 켜도 그래프가 옆으로 안 움직이게)
+    ticks.map((v) => h("span", { class: "lbl", style: `top:${((y(v) / H) * 100).toFixed(3)}%`, text: hideAmounts ? "" : axisLabel(v) })));
   let d = "", prev = null;
   rows.forEach((r, i) => {
     if (r.net === null) { prev = null; return; }
@@ -191,7 +194,7 @@ function homeChart(now) {
   const guide = add("line", { y1: 0, y2: H, stroke: "#8A8883", "stroke-dasharray": "3 3", visibility: "hidden" });
   const dot = add("circle", { r: 4, fill: "#1C1C1E", visibility: "hidden" });
   const tip = h("div", { class: "chart-tip hidden" });
-  const wrap = h("div", { class: "chart-wrap" }, yLabels, svg, tip);
+  const plot = h("div", { class: "chart-plot" }, svg, tip);
   // 달 글씨: 6개 이하가 되게 건너뜀
   const every = Math.ceil(n / 6);
   const labels = h("div", { class: "chart-months" }, rows.map((r, i) => {
@@ -199,6 +202,7 @@ function homeChart(now) {
     const lb = r.month.slice(5) === "01" || i === 0 && r.month.slice(0, 4) !== now.slice(0, 4) ? `${r.month.slice(2, 4)}.${Number(r.month.slice(5))}월` : `${Number(r.month.slice(5))}월`;
     return h("span", { text: show ? lb : "" });
   }));
+  const wrap = h("div", { class: "chart-wrap" }, yLabels, plot, labels);
   let timer = null, active = false;
   const pick = (clientX) => {
     const rect = svg.getBoundingClientRect();
@@ -221,7 +225,7 @@ function homeChart(now) {
   wrap.addEventListener("mousedown", (e) => { active = true; pick(e.clientX); });
   wrap.addEventListener("mousemove", (e) => { if (active) pick(e.clientX); });
   window.addEventListener("mouseup", () => { if (active) end(); });
-  return h("div", { class: "home-chart" }, wrap, labels);
+  return h("div", { class: "home-chart" }, wrap);
 }
 
 function placeholder(title) {
@@ -950,13 +954,13 @@ function openGoalSheet(g) {
       if (n === null || n < 1) return fail("목표 금액을 넣어 주세요.");
       if (checkAmount(n, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
       const goal = { kind: f.kind, target: n, ...(f.kind === "period" ? { start: f.start, end: f.end } : {}), ...(f.title.trim() ? { title: f.title.trim() } : {}) };
-      try { commitState({ ...state, goals: [goal] }, g ? "저축 목표를 수정했어요." : "저축 목표를 정했어요."); done(true); }
+      try { commitState({ ...state, goals: [goal] }, g ? "저축 목표를 수정했어요." : "저축 목표를 정했어요."); done(true); window.scrollTo(0, 0); } // 저장 뒤 자산 화면 맨 위 (Tae 2026.12.22 화)
       catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
     g ? h("button", { class: "text-btn danger center", text: "목표 지우기", onclick: async () => {
       done(false);
       const ok = await ask("저축 목표를 지울까요?", "자산 기록은 그대로예요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
-      if (ok) commitState({ ...state, goals: [] }, "저축 목표를 지웠어요.");
+      if (ok) { commitState({ ...state, goals: [] }, "저축 목표를 지웠어요."); window.scrollTo(0, 0); }
     } }) : null,
   ]);
 }
@@ -1247,12 +1251,69 @@ let adding = null; // { step: "kind" } | { step: "form", kindId, form, touched }
 
 function openAdd() { adding = { step: "kind" }; render(); window.scrollTo(0, 0); }
 
+// ---------- 새 종류 만들기 (Tae 2026.12.22 화) ----------
+// 이름 · 양식(상세 칸이 정해짐) · 묶음. 묶음 기본은 양식을 따름 (연금 양식은 노후, 부채는 부채)
+const TEMPLATE_LABEL = [["bank", "통장"], ["fx", "외화 통장"], ["deposit", "예금"], ["savings", "적금"], ["cash", "현금"], ["invest", "투자"], ["isa", "ISA"],
+  ["pension", "연금 계좌"], ["insurance", "연금보험"], ["retirement", "퇴직연금"], ["etc", "기타"], ["debt", "부채"]];
+// 양식마다 더 생기는 칸 안내 (예: '만기일 · 금리 칸이 더 있어요.')
+const EXTRA_LABEL = { purpose: "용도", maturity: "만기일", rate: "금리", monthly: "월 납입액", payDay: "납입일", expected: "만기 예상 수령액", initialLoan: "처음 빌린 금액" };
+function templateNote(tpl) {
+  const extra = (TEMPLATE_FIELDS[tpl] || []).map((k) => (tpl === "debt" && k === "monthly" ? "월 상환액" : tpl === "debt" && k === "payDay" ? "상환일" : EXTRA_LABEL[k]));
+  if (PRINCIPAL_FORM.has(tpl)) extra.unshift("원금");
+  if (tpl === "fx") extra.unshift("통화별 외화 금액 · 환율");
+  return extra.length ? `${extra.join(" · ")} 칸이 더 있어요.` : "이름 · 금액 · 개설일 · 금융사 · 메모 칸만 있어요.";
+}
+const defaultGroup = (tpl) => (tpl === "debt" ? "debt" : ["pension", "insurance", "retirement"].includes(tpl) ? "retire" : "life");
+function openNewKind() {
+  const f = { name: "", template: "etc", group: "life", groupTouched: false };
+  const err = h("p", { class: "err hidden" });
+  const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
+  const body = h("div", {});
+  const paint = () => {
+    const name = h("input", { type: "text", autocomplete: "off", maxlength: 20, class: "txt", "aria-label": "종류 이름", placeholder: "예: 청약, 코인, 전세보증금", value: f.name,
+      oninput: (e) => { f.name = e.target.value; err.classList.add("hidden"); } });
+    const shown = h("span", { class: "shown", text: TEMPLATE_LABEL.find(([v]) => v === f.template)[1] });
+    const sel = h("select", { "aria-label": "양식", onchange: (e) => { f.template = e.target.value; if (!f.groupTouched) f.group = defaultGroup(f.template); paint(); } },
+      TEMPLATE_LABEL.filter(([v]) => v !== "debt" || state.settings?.showDebt).map(([v, l]) => h("option", { value: v, text: l, ...(v === f.template ? { selected: true } : {}) })));
+    const groups = f.template === "debt" ? ["debt"] : ["life", "retire"];
+    body.replaceChildren(
+      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "이름" }), h("div", { class: "field" }, name))),
+      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "양식" }), h("div", { class: "field sel-field" }, shown, sel)),
+        h("div", { class: "note", text: templateNote(f.template) })),
+      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "묶음" }),
+        h("div", { class: "modes kind-group", role: "radiogroup", "aria-label": "묶음" }, groups.map((g) => h("button", { class: f.group === g ? "on" : "", role: "radio", "aria-checked": String(f.group === g), text: GROUP_NAME[g].replace(" 자산", ""),
+          onclick: () => { f.group = g; f.groupTouched = true; paint(); } }))))));
+  };
+  paint();
+  sheetDone((done) => [
+    h("div", { class: "q", text: "새 종류 만들기" }),
+    body, err,
+    h("button", { class: "big-btn", onclick: () => {
+      const name = f.name.trim();
+      if (!name) return fail("종류 이름을 적어 주세요.");
+      if (state.kinds.some((k) => k.group === f.group && k.name === name)) return fail("같은 묶음에 같은 이름의 종류가 있어요.");
+      const id = `k-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const kind = { id, name, group: f.group, template: f.template };
+      // 같은 묶음의 끝에 넣되 '기타'는 늘 맨 뒤로 남김 (목록 순서 = 종류 순서)
+      const kinds = [...state.kinds];
+      const etc = kinds.findIndex((k) => k.group === f.group && k.template === "etc");
+      let at = -1; kinds.forEach((k, i) => { if (k.group === f.group) at = i; });
+      kinds.splice(etc >= 0 ? etc : at + 1, 0, kind);
+      try {
+        commitState({ ...state, kinds }, `'${name}' 종류를 만들었어요.`); done(true);
+        adding = { step: "form", kindId: id, form: f.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} };
+        render(); window.scrollTo(0, 0);
+      } catch { fail("만들지 못했어요. 기존 기록은 그대로예요."); }
+    } }, h("span", { text: "만들기" }), h("span", { class: "arrow", text: "→" })),
+  ]);
+}
+
 function kindScreen() {
   let no = 0;
   return h("div", { class: "screen" },
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: () => { adding = null; render(); } })),
     h("div", { class: "title", text: "자산 추가" }),
-    h("div", { class: "desc", text: "추가할 자산의 종류를 선택해 주세요. 종류는 자산 화면의 편집에서 더하고 고칠 수 있어요." }),
+    h("div", { class: "desc", text: "추가할 자산의 종류를 선택해 주세요. 맞는 종류가 없으면 맨 아래에서 새로 만들어요." }),
     visibleGroups().map((g) => {
       const kinds = state.kinds.filter((k) => k.group === g);
       if (!kinds.length) return null;
@@ -1262,7 +1323,7 @@ function kindScreen() {
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
-    h("div", { style: "margin:25px 25px 40px" }, h("button", { class: "text-btn", text: "+ 새 종류 만들기", onclick: () => toast("새 종류 만들기는 다음 버전에서 열려요.") })));
+    h("div", { style: "margin:25px 25px 40px" }, h("button", { class: "text-btn", text: "+ 새 종류 만들기", onclick: openNewKind })));
 }
 
 const FIELD = {
@@ -1669,8 +1730,9 @@ function openQuestionSheet(q, now) {
 
 // 입력 중(키보드가 떠 있을 때)에는 화면 아래 고정 버튼을 숨겨, 키보드 위아래로 떠다니지 않게 한다
 document.addEventListener("focusin", (e) => { if (e.target.matches("input, textarea")) document.body.classList.add("typing"); });
-// 숫자 칸을 누르면 칸을 비우고 원래 값은 회색 안내 글씨로 둠. 치면 새로 적히고, 아무것도 안 치고 나가면 원래 값으로 돌아감 (Weighly와 같은 방식, Tae 2026.12.21 월)
-const NUM_INPUT = 'input[inputmode="numeric"], input[inputmode="decimal"]';
+// 입력 칸을 누르면 칸을 비우고 원래 값은 회색 안내 글씨로 둠. 치면 새로 적히고, 아무것도 안 치고 나가면 원래 값으로 돌아감 (Weighly와 같은 방식, Tae 2026.12.21 월)
+// 이름·금융사·메모 같은 글자 칸도 같은 방식 (Tae 2026.12.22 화). 여러 줄 글(문의하기)은 빼요
+const NUM_INPUT = 'input[type="text"], input:not([type])';
 document.addEventListener("focusin", (e) => {
   const el = e.target;
   if (!el.matches?.(NUM_INPUT) || !el.value) return;

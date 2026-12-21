@@ -112,12 +112,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .home-change .v.down { color: var(--down); }
 .home-rule { margin: 30px 25px 0; border-top: 1px solid var(--ink); }
 .home-chart { margin: 20px 25px 0; }
-.chart-wrap { position: relative; touch-action: pan-y; padding-left: 45px; }
-.chart-y { position: absolute; left: 0; top: 0; bottom: 0; width: 35px; }
-.chart-y span { position: absolute; right: 0; transform: translateY(-50%); font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-wrap { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; touch-action: pan-y; }
+.chart-plot { position: relative; grid-column: 2; grid-row: 1; }
+.chart-y { position: relative; grid-column: 1; grid-row: 1; }
+.chart-y .sz { display: block; height: 0; overflow: hidden; visibility: hidden; font-size: 12px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-y .lbl { position: absolute; left: 0; transform: translateY(-50%); font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chart { display: block; width: 100%; height: auto; overflow: visible; }
 .chart-tip { position: absolute; top: -32px; padding: 5px 8px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
-.chart-months { margin: 10px 0 0 45px; display: flex; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.chart-months { grid-column: 2; grid-row: 2; margin: 10px 0 0; display: flex; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .chart-months span { flex: 1; text-align: center; white-space: nowrap; }
 .range { margin: 20px 25px 0; display: flex; gap: 20px; font-size: 15px; line-height: 1.2; } /* 목록 탭과 같은 종류라 같이 15 (공통 규칙 24) */
 .range button { padding-bottom: 4.5px; }
@@ -163,6 +165,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .goal-bar > div { height: 8px; border-radius: 4px; background: var(--ink); }
 .goal-empty { display: block; margin: 15px 25px 0 auto; }
 .goal-empty + .list-group { margin-top: 25px; } /* 목표가 없을 때는 글자 버튼 한 줄이라 여백을 줄임 (Tae 2026.12.22 화) */
+.kind-group { font-size: 15px; gap: 20px; }
 .goal-kind { font-size: 15px; gap: 20px; margin: 20px 0 0; }
 .goal-help { margin: 10px 0 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .kind-label { padding-top: 20px; padding-bottom: 5px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }

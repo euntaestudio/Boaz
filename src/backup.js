@@ -36,6 +36,14 @@ export function validateState(state) {
   if (s !== undefined && (s === null || typeof s !== "object" || Array.isArray(s))) throw new Error("설정 모양이 틀림");
   if (s && s.showDebt !== undefined && typeof s.showDebt !== "boolean") throw new Error("부채 보이기 값이 틀림");
   if (state.goals !== undefined && !Array.isArray(state.goals)) throw new Error("목표 모양이 틀림");
+  // 종류: 양식은 정해진 것만, 부채 양식은 부채 묶음에만, 이름은 1~20자 (새 종류 만들기, 2026.12.22 화)
+  const TEMPLATES = new Set(["bank", "fx", "deposit", "savings", "cash", "invest", "isa", "pension", "insurance", "retirement", "etc", "debt"]);
+  for (const k of state.kinds) {
+    if (k.template === undefined) continue; // 예전·시험용 모양
+    if (!TEMPLATES.has(k.template)) throw new Error("종류 양식이 틀림");
+    if (k.template === "debt" && k.group !== "debt") throw new Error("부채 양식과 묶음이 맞지 않음");
+    if (!k.name.trim() || k.name.length > 20) throw new Error("종류 이름이 틀림");
+  }
   // 저축 목표 (명세 8): 종류·목표 금액(1원 이상 1조 미만 정수)·기간 시작 달·이름
   for (const g of state.goals || []) {
     if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("목표 모양이 틀림");
