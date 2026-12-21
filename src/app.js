@@ -8,7 +8,7 @@ import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, mont
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.09";
+const VERSION = "0.10";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -312,7 +312,7 @@ function settingsScreen() {
     ]),
     h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
     sgroup("05", "앱", [
-      srow("버전", null, h("span", { class: "sval ver" }, h("img", { src: "icons/icon-180.png", width: 28, height: 28, alt: "" }), `보아스 ver ${VERSION}`)),
+      srow("버전", null, h("span", { class: "sval ver" }, h("img", { src: "icons/icon-180.png", width: 28, height: 28, alt: "" }), `Boaz ver ${VERSION}`)),
       srow("평가하기", "앱스토어에 출시하면 열려요.", null),
       srow("문의하기", null, undefined, { onclick: openContact }),
       srow("오픈소스 라이선스", null, undefined, { onclick: openLicenses }),
@@ -865,8 +865,8 @@ function formScreen() {
   const extra = TEMPLATE_FIELDS[kind.template] || [];
   return h("div", { class: "screen with-save" },
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
-    h("div", { class: "label-top", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
     h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),
+    h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
     h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
     section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
     section("02", `${kind.name} 정보`, extra, true),
