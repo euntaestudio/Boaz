@@ -172,3 +172,15 @@ export function reopenAsset(state, id) {
   validateState(out);
   return out;
 }
+
+// ISA는 의무 가입 기간이 3년이라, 개설일을 적으면 만기일을 3년 뒤 같은 날로 미리 넣는다 (고칠 수 있음).
+// 2월 29일에 열었으면 3년 뒤에는 그날이 없어서 2월 28일.
+export const ISA_DEFAULT_NAME = "ISA";
+export function isaMaturity(openDate) {
+  const m = DATE_RE.exec(openDate || "");
+  if (!m) return null;
+  const y = Number(m[1]) + 3, mo = Number(m[2]);
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const d = Math.min(Number(m[3]), last);
+  return `${y}-${m[2]}-${String(d).padStart(2, "0")}`;
+}

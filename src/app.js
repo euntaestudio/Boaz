@@ -4,11 +4,11 @@ import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js"
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText } from "./calc.js";
-import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset } from "./assetadd.js";
+import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.11";
+const VERSION = "0.12";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -95,6 +95,11 @@ try { hideAmounts = localStorage.getItem("boaz.hide") === "1"; } catch {}
 let homeRange = 6; // 6 | 12 | 0(전체)
 const HIDDEN = "••,•••,•••"; // Weighly처럼 숫자 모양을 남긴 가림 (자릿수는 숨김)
 const showWon = (n) => (hideAmounts ? HIDDEN : won(n));
+// 숨김 글자: • 하나가 숫자 한 자리와 같은 폭이라 쉼표와 '원' 자리가 보일 때와 같다 (8자리 기준)
+function mask() {
+  return h("span", { class: "mask", "aria-label": "숨김" }, [...HIDDEN].map((c) => c === "•" ? h("i", {}, h("b", { text: "0" }), h("span", { text: "•" })) : c));
+}
+const wonNode = (n) => (hideAmounts ? mask() : won(n));
 
 function homeScreen() {
   const now = thisMonth();
@@ -121,7 +126,7 @@ function homeScreen() {
   const barTotal = Math.max(0, t.life) + Math.max(0, t.retire);
   return h("div", { class: "screen tabbed fit" }, head,
     h("div", { class: "home-label" }, h("span", { text: "순자산" }), h("span", { text: monthDot(now) })),
-    h("div", { class: "home-num" }, showWon(t.net), h("small", { text: " 원" })),
+    h("div", { class: "home-num" }, wonNode(t.net), h("small", { text: " 원" })),
     changeLine,
     h("div", { class: "home-rule" }),
     homeChart(now),
@@ -130,8 +135,8 @@ function homeScreen() {
     h("div", { class: "home-split" },
       barTotal > 0 ? h("div", { class: "bar" }, parts.filter(([, v]) => v > 0).map(([, v, c]) => h("div", { style: `flex:${v};background:${c}` }))) : h("div", { class: "bar" }),
       h("div", { class: "cols" },
-        parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v", text: showWon(v) }))),
-        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v", text: hideAmounts ? HIDDEN : t.debt > 0 ? won(-t.debt) : "0" })) : null)),
+        parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v" }, wonNode(v)))),
+        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v" }, hideAmounts ? mask() : t.debt > 0 ? won(-t.debt) : "0")) : null)),
     btn,
     tabbar());
 }
@@ -144,21 +149,24 @@ function homeChart(now) {
   const fromI = homeRange === 0 ? Math.min(monthIndex(start), endI - 5) : endI - homeRange + 1;
   const rows = monthlyTotals(state, monthString(fromI), now);
   const n = rows.length;
-  const W = 340, H = 110, PADY = 15;
+  const W = 300, H = 110;
   const step = W / n;
   const xs = rows.map((_, i) => step * (i + 0.5));
   const vals = rows.map((r) => r.net);
   const known = vals.filter((v) => v !== null);
-  const lo = Math.min(...known), hi = Math.max(...known);
-  const y = (v) => (hi === lo ? H / 2 : PADY + (H - 2 * PADY) * (1 - (v - lo) / (hi - lo)));
+  const { ticks, min: yMin, max: yMax } = axisTicks(Math.min(...known), Math.max(...known));
+  const y = (v) => H * (1 - (v - yMin) / (yMax - yMin));
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart");
   const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
   const dense = n > 12;
-  // 가로선 4줄 (위·아래 끝과 3등분), 세로선은 달마다 (12칸 이하일 때)
-  [0.5, H / 3, (2 * H) / 3, H - 0.5].forEach((gy) => add("line", { x1: 0, x2: W, y1: gy, y2: gy, stroke: "#DAD8D2" }));
-  if (!dense) xs.forEach((x) => add("line", { x1: x, x2: x, y1: 0, y2: H, stroke: "#DAD8D2" }));
+  // 옅은 칸선: 세로축 눈금마다 가로선, 달마다 세로선 (12칸 이하). 축(왼쪽 세로선·맨 아래 가로선)만 진하게
+  ticks.forEach((v) => { if (v !== yMin) add("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#E8E6E1" }); });
+  if (!dense) xs.forEach((x) => add("line", { x1: x, x2: x, y1: 0, y2: H, stroke: "#E8E6E1" }));
+  add("line", { x1: 0.5, x2: 0.5, y1: 0, y2: H, stroke: "#8A8883" });
+  add("line", { x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5, stroke: "#8A8883" });
+  const yLabels = h("div", { class: "chart-y" }, ticks.map((v) => h("span", { style: `top:${((y(v) / H) * 100).toFixed(3)}%`, text: hideAmounts ? "" : axisLabel(v) })));
   let d = "", prev = null;
   rows.forEach((r, i) => {
     if (r.net === null) { prev = null; return; }
@@ -174,7 +182,7 @@ function homeChart(now) {
   const guide = add("line", { y1: 0, y2: H, stroke: "#8A8883", "stroke-dasharray": "3 3", visibility: "hidden" });
   const dot = add("circle", { r: 4, fill: "#1C1C1E", visibility: "hidden" });
   const tip = h("div", { class: "chart-tip hidden" });
-  const wrap = h("div", { class: "chart-wrap" }, svg, tip);
+  const wrap = h("div", { class: "chart-wrap" }, yLabels, svg, tip);
   // 달 글씨: 6개 이하가 되게 건너뜀
   const every = Math.ceil(n / 6);
   const labels = h("div", { class: "chart-months" }, rows.map((r, i) => {
@@ -749,11 +757,11 @@ function detailScreen() {
     const tag = !v.carried && filled.has(m) ? "채움" : null;
     rows.push(h("div", { class: "mrow" + (tag || v.carried ? " soft" : "") },
       h("span", { class: "m" }, monthDot(m), tag ? h("small", { text: tag }) : null),
-      v.carried ? h("span", { class: "amt dash", text: "-" }) : h("span", { class: "amt" }, hideAmounts ? HIDDEN : won(v.value), unit("u15"))));
+      v.carried ? h("span", { class: "amt dash", text: "-" }) : h("span", { class: "amt" }, wonNode(v.value), unit("u15"))));
   }
   const last = a.closedMonth ? value(a, prevMonth(a.closedMonth)) : null; // 정리한 자산은 정리 전 마지막 금액을 회색으로
   const shownV = cur || last;
-  const showVal = shownV ? (hideAmounts ? HIDDEN : won(kind.group === "debt" ? -shownV.value : shownV.value)) : "-";
+  const showVal = shownV ? (hideAmounts ? mask() : won(kind.group === "debt" ? -shownV.value : shownV.value)) : "-";
   return h("div", { class: "screen" },
     pageHead([h("span", { class: "t", text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })],
       h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) }),
@@ -782,7 +790,7 @@ function openInfo(a) {
   const show = (k) => {
     const v = a[k];
     if (v === null || v === undefined || v === "") return h("span", { text: "-" });
-    if (["monthly", "expected", "initialLoan"].includes(k)) return h("span", {}, hideAmounts ? HIDDEN : won(v), unit("u15"));
+    if (["monthly", "expected", "initialLoan"].includes(k)) return h("span", {}, wonNode(v), unit("u15"));
     if (k === "openDate" || k === "maturity") return h("span", { text: dateDot(v) });
     if (k === "startMonth") return h("span", { text: monthDot(v) });
     if (k === "payDay") return h("span", { text: `매달 ${v}일` });
@@ -811,7 +819,7 @@ function kindScreen() {
       if (!kinds.length) return null;
       return h("section", { class: "group" },
         h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
-        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: {}, touched: {} }; render(); window.scrollTo(0, 0); } },
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
@@ -840,7 +848,8 @@ function formScreen() {
   const debt = kind.group === "debt";
   const f = adding.form;
   const row = (key) => {
-    const def = FIELD[key];
+    const def0 = FIELD[key];
+    const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "개설일에서 의무 가입 기간 3년 뒤로 넣어요. 다르면 고쳐 주세요." } : def0;
     const label = typeof def.label === "function" ? def.label(now, debt) : def.label;
     const note = h("div", { class: "note hidden" });
     let field;
@@ -849,7 +858,15 @@ function formScreen() {
     if (def.kind === "date") {
       const shown = h("span", { class: "shown", text: f[key] ? dateDot(f[key]) : "" });
       const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
-        shown.textContent = v ? dateDot(v) : ""; onChange(v || "");
+        shown.textContent = v ? dateDot(v) : "";
+        if (key === "maturity") f.maturityAuto = false;
+        if (key === "openDate" && kind.template === "isa" && (!f.maturity || f.maturityAuto)) {
+          const mt = isaMaturity(v);
+          f.maturity = mt || ""; f.maturityAuto = !!mt;
+          const ms = app.querySelector('.date-btn[data-key="maturity"]')?.previousElementSibling;
+          if (ms) ms.textContent = mt ? dateDot(mt) : "";
+        }
+        onChange(v || "");
       }) });
       field = h("div", { class: "field" }, shown, btn);
     } else {
@@ -1051,3 +1068,11 @@ render();
 setTimeout(() => { const s = document.getElementById("splash"); s.style.opacity = "0"; setTimeout(() => { s.remove(); checkBackupNag(); }, 300); }, 1500);
 
 if ("serviceWorker" in navigator && !demo) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
+
+// 더 볼 내용이 없는 화면(홈)은 끌어도 움직이지 않게 (공통 규칙 20, Weighly와 같은 방식)
+document.addEventListener("touchmove", (e) => {
+  const tg = e.target;
+  if (!tg.closest || !tg.closest(".screen.fit") || tg.closest("input, textarea")) return;
+  if (e.touches && e.touches.length > 1) return;
+  e.preventDefault();
+}, { passive: false });

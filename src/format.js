@@ -59,3 +59,27 @@ export function koreanWon(n) {
   });
   return (neg ? "마이너스 " : "") + parts.join(" ") + "원";
 }
+
+// 세로축 눈금: 1·2·2.5·5 × 10^k 원 간격으로 3~4칸 (최소 1만 원). 맨 아래·맨 위는 눈금에 맞춰 넓힘
+export function axisTicks(lo, hi) {
+  const span = hi - lo;
+  const rough = span > 0 ? span / 3 : Math.max(Math.abs(hi) * 0.05, 10000);
+  let stepV = 10000;
+  for (let p = 10000; p <= 1e13; p *= 10) {
+    const c = [1, 2, 2.5, 5].map((k) => k * p).find((s) => s >= rough);
+    if (c) { stepV = c; break; }
+  }
+  let min = Math.floor(lo / stepV) * stepV, max = Math.ceil(hi / stepV) * stepV;
+  if (max === min) { min -= stepV; max += stepV; }
+  const ticks = [];
+  for (let v = min; v <= max + stepV / 2; v += stepV) ticks.push(v);
+  return { ticks, min, max };
+}
+// 세로축 글씨: 1억 아래는 '5,800만', 1억부터는 '1.25억'
+export function axisLabel(v) {
+  if (v === 0) return "0";
+  const s = v < 0 ? "−" : "", a = Math.abs(v);
+  if (a >= 1e8) return `${s}${Number((a / 1e8).toFixed(2))}억`;
+  return `${s}${Math.round(a / 1e4).toLocaleString("en-US")}만`;
+}
+

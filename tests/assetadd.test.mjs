@@ -115,3 +115,13 @@ test("삭제", () => {
   const n = deleteAsset(s, "a1");
   assert.equal(n.assets.length, 1); assert.deepEqual(totals(n, "2026-12"), totals(s0, "2026-12"));
 });
+
+import { isaMaturity } from "../src/assetadd.js";
+test("ISA 만기일 = 개설일 3년 뒤", () => {
+  assert.equal(isaMaturity("2024-03-15"), "2027-03-15");
+  assert.equal(isaMaturity("2024-02-29"), "2027-02-28");
+  assert.equal(isaMaturity("2023-12-31"), "2026-12-31");
+  assert.equal(isaMaturity(""), null);
+  assert.equal(isaMaturity(null), null);
+  assert.equal(isaMaturity("2024-3-1"), null);
+});
