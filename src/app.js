@@ -135,8 +135,8 @@ function homeScreen() {
     h("div", { class: "home-split" },
       barTotal > 0 ? h("div", { class: "bar" }, parts.filter(([, v]) => v > 0).map(([, v, c]) => h("div", { style: `flex:${v};background:${c}` }))) : h("div", { class: "bar" }),
       h("div", { class: "cols" },
-        parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v" }, wonNode(v)))),
-        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v" }, hideAmounts ? mask() : t.debt > 0 ? won(-t.debt) : "0")) : null)),
+        parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v" }, wonNode(v), "원"))),
+        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v" }, hideAmounts ? mask() : t.debt > 0 ? won(-t.debt) : "0", "원")) : null)),
     btn,
     tabbar());
 }
@@ -849,7 +849,7 @@ function formScreen() {
   const f = adding.form;
   const row = (key) => {
     const def0 = FIELD[key];
-    const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "개설일에서 의무 가입 기간 3년 뒤로 넣어요. 다르면 고쳐 주세요." } : def0;
+    const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "ISA 의무 가입 기간 3년에 맞춰 넣어요. 다르면 고쳐 주세요." } : def0;
     const label = typeof def.label === "function" ? def.label(now, debt) : def.label;
     const note = h("div", { class: "note hidden" });
     let field;
