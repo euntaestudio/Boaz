@@ -125,3 +125,22 @@ test("ISA 만기일 = 개설일 3년 뒤", () => {
   assert.equal(isaMaturity(null), null);
   assert.equal(isaMaturity("2024-3-1"), null);
 });
+
+import { setIncluded, updateAsset as upd, formFromAsset as ffa } from "../src/assetadd.js";
+import { totals as tot } from "../src/calc.js";
+test("순자산에 넣기: 빼면 합계에서 빠지고, 다시 넣으면 그대로", () => {
+  const kinds = [{ id: "kb", name: "통장", group: "life", template: "bank" }];
+  const s = { settings: {}, kinds, assets: [
+    { id: "x", kindId: "kb", name: "외화", startMonth: "2026-06", allowNegative: false, initialLoan: null, records: { "2026-06": 1_000 } },
+    { id: "y", kindId: "kb", name: "통장", startMonth: "2026-06", allowNegative: false, initialLoan: null, records: { "2026-06": 2_000 } }] };
+  const off = setIncluded(s, { x: false });
+  assert.equal(off.assets[0].excluded, true);
+  assert.equal(tot(off, "2026-06").net, 2_000);
+  const on = setIncluded(off, { x: true });
+  assert.equal("excluded" in on.assets[0], false);
+  assert.deepEqual(tot(on, "2026-06"), tot(s, "2026-06"));
+  assert.equal(ffa(off.assets[0]).included, false);
+  const viaEdit = upd(s, "x", { ...ffa(s.assets[0]), included: false }, "2026-06");
+  assert.equal(viaEdit.assets[0].excluded, true);
+  assert.equal("excluded" in upd(viaEdit, "x", { ...ffa(viaEdit.assets[0]), included: true }, "2026-06").assets[0], false);
+});

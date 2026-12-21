@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mask i { position: relative; display: inline-block; font-style: normal; }
 .mask i b { visibility: hidden; font-weight: inherit; }
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
-.screen.tabbed { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+.screen.tabbed { padding-bottom: calc(49px + env(safe-area-inset-bottom)); } /* 탭 바: 아이폰 기본 탭 바와 같은 49 + 안전 영역 (Tae 2026.12.21 월) */
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
 .topbar { padding: 0 15px 0 10px; height: 30px; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
@@ -92,9 +92,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .big-btn:disabled .arrow { color: var(--bg); }
 
 /* 하단 탭 */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(64px + env(safe-area-inset-bottom)); padding: 8px 8px calc(6px + env(safe-area-inset-bottom)); display: flex; background: var(--bg); border-top: 1px solid var(--line); } /* Weighly와 같은 탭 바: 위 8 · 아래 6 + 안전 영역, 탭 높이 49 (Tae 2026.12.21 월) */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
 .tabbar button { flex: 1; display: flex; justify-content: center; align-items: center; }
-.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 20px; min-height: 48px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
+.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 49px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
 .tabbar .tab svg { stroke: var(--light); }
 .tabbar .on .tab { color: var(--ink); font-weight: 600; }
 .tabbar .tab svg { width: 24px; height: 24px; }
@@ -200,6 +200,8 @@ button.item { width: 100%; text-align: left; }
 .info-btn { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; margin-left: -5px; }
 .detail-num { margin: 15px 25px 0; font-size: 45px; font-weight: 300; letter-spacing: -1.5px; line-height: 1.2; white-space: nowrap; }
 .detail-num.soft { color: var(--gray); }
+.ex-tag { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--gray); }
+.item.soft .nm, .item.soft .amt { color: var(--gray); }
 .gain-line { margin-top: 10px; }
 .detail-num small { font-size: 20px; font-weight: 500; letter-spacing: 0; }
 .mrow { display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; }

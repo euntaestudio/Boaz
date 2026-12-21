@@ -5,11 +5,11 @@ import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRan
 import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded } from "./assetadd.js";
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.19";
+const VERSION = "0.20";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -312,6 +312,29 @@ function sgroup(no, title, rows) {
 }
 
 // 묶음·순서·문구는 Weighly 설정을 기준으로 한다 (기록 · 알림 · 보안 · 데이터 · 앱)
+// 순자산에 넣을 자산 한곳에서 관리 (설정 > 기록). 바꾸면 바로 저장
+let subScreen = null;
+function includedScreen() {
+  const now = thisMonth();
+  const kindById = new Map(state.kinds.map((k) => [k.id, k]));
+  const open = state.assets.filter((a) => !a.closedMonth);
+  const toggle = (a) => { try { const next = setIncluded(state, { [a.id]: a.excluded === true }); saveState(next, storage); state = next; render(); } catch { toast("저장하지 못했어요."); } };
+  let no = 0;
+  return h("div", { class: "screen" },
+    pageHead(h("span", { class: "t", text: "순자산에 넣을 자산" }), null,
+      h("button", { class: "back-link", "aria-label": "설정으로 돌아가기", onclick: () => { subScreen = null; render(); } }, h("span", { html: ICON.back }), h("span", { text: "설정" }))),
+    h("div", { class: "desc", text: "끄면 그 자산은 순자산·합계·그래프에서 빠져요. 지난 달 합계도 같이 바뀌고, 기록은 지우지 않아요." }),
+    open.length === 0 ? h("div", { class: "empty", text: "아직 추가한 자산이 없어요." }) : null,
+    ["life", "retire", "debt"].map((g) => {
+      const list = open.filter((a) => kindById.get(a.kindId)?.group === g);
+      if (!list.length) return null;
+      return sgroup(String(++no).padStart(2, "0"), GROUP_NAME[g], list.map((a) => {
+        const v = value(a, now);
+        return srow(a.name, `${kindById.get(a.kindId).name}${v ? ` · ${hideAmounts ? hiddenText(v.value) : won(v.value)}원` : ""}`, sw(a.excluded !== true, `${a.name} 순자산에 넣기`, () => toggle(a)));
+      }));
+    }));
+}
+
 function settingsScreen() {
   const st = state.settings || {};
   const hasBefore = (() => { try { return storage.getItem(KEEP_BEFORE) !== null; } catch { return false; } })();
@@ -319,6 +342,7 @@ function settingsScreen() {
     pageHead(h("span", { class: "t", text: "설정" })),
     sgroup("01", "기록", [
       srow("부채 보이기", "대출처럼 갚아야 할 금액을 순자산에서 빼요.", sw(!!st.showDebt, "부채 보이기", toggleDebt)),
+      srow("순자산에 넣을 자산", `${state.assets.filter((a) => !a.closedMonth).length}개 중 ${state.assets.filter((a) => !a.closedMonth && a.excluded !== true).length}개를 넣고 있어요.`, undefined, { onclick: () => { subScreen = "included"; render(); window.scrollTo(0, 0); } }),
     ]),
     sgroup("02", "알림", [
       srow("매달 입력 알림", "아이폰 앱 버전에서 지원할 예정이에요.", sw(false, "매달 입력 알림", null, true)),
@@ -337,7 +361,7 @@ function settingsScreen() {
     ]),
     h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
     sgroup("05", "앱", [
-      srow("버전", null, h("span", { class: "sval ver" }, h("img", { src: "icons/icon-180.png", width: 28, height: 28, alt: "" }), `Boaz ver ${VERSION}`)),
+      srow("버전", null, h("span", { class: "sval ver" }, `Boaz ver ${VERSION}`)),
       srow("평가하기", "앱스토어에 출시하면 열려요.", null),
       srow("문의하기", null, undefined, { onclick: openContact }),
       srow("오픈소스 라이선스", null, undefined, { onclick: openLicenses }),
@@ -703,7 +727,7 @@ function assetRow(r) {
   const nowLine = mode === "delta" ? h("div", { class: "sub now-line" + (typedOk ? "" : " hidden"), "data-asset": r.asset.id }, `이번 달 ${typedOk ? won(r.shown.value) : ""}`, unit("u12")) : null;
   return h("div", { class: "asset" },
     h("div", { class: "asset-top" },
-      h("span", { class: "asset-name", text: r.asset.name }),
+      h("span", { class: "asset-name" }, r.asset.name, r.asset.excluded === true ? h("small", { class: "ex-tag", text: "순자산 제외" }) : null),
       h("div", { class: "modes", role: "radiogroup", "aria-label": "넣는 방식" },
         [["total", "총액"], ["delta", "증감"]].map(([m, label]) => h("button", {
           class: mode === m ? "on" : "", role: "radio", "aria-checked": String(mode === m), text: label,
@@ -833,10 +857,10 @@ function assetsScreen() {
         h("span", { class: "group-total" }, g === "debt" ? (t.debt > 0 ? won(-t.debt) : "0") : won(g === "life" ? t.life : t.retire), unit("u18"))),
       kinds.map(({ k, assets }) => [
         assets.length === 1 && assets[0].name === k.name ? null
-          : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + value(a, now).value, 0)), unit("u12"))),
+          : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + (a.excluded === true ? 0 : value(a, now).value), 0)), unit("u12"))),
         assets.map((a) => {
-          const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null;
-          return h("button", { class: "item", onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
+          const sub = [a.excluded === true ? "순자산 제외" : null, a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null].filter(Boolean).join(" · ") || null;
+          return h("button", { class: "item" + (a.excluded === true ? " soft" : ""), onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
             h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
         }),
@@ -1049,6 +1073,8 @@ function formScreen() {
     h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
     h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
     section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
+    adding.editId ? h("div", { class: "frow inc-row" }, h("div", { class: "line" }, h("span", { class: "lb", text: "순자산에 넣기" }),
+      sw(f.included !== false, "순자산에 넣기", (e) => { f.included = f.included === false; e.currentTarget.setAttribute("aria-pressed", String(f.included)); refreshForm(); }))) : null,
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
     h("div", { style: "height:40px" }),
@@ -1208,6 +1234,7 @@ function render() {
   else if (adding?.step === "form") { app.append(formScreen()); refreshForm(); }
   else if (tab === "home") app.append(homeScreen());
   else if (tab === "assets") app.append(assetsScreen());
+  else if (tab === "settings" && subScreen === "included") app.append(includedScreen());
   else if (tab === "settings") app.append(settingsScreen());
   else app.append(placeholder({ analysis: "분석" }[tab]));
 }

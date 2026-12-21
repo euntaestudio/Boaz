@@ -54,6 +54,7 @@ function genData() {
       id: `a${i}`, kindId: kind.id, name: `a${i}`, startMonth: ym(start), allowNegative,
       initialLoan: isDebt && rnd() < 0.7 ? (rnd() < 0.1 ? 0 : amount(false)) : null, records,
       ...(rnd() < 0.2 ? {} : { history: pick(["new", "now", "now", "filled"]) }),
+      ...(() => { const x = rnd(); return x < 0.2 ? { excluded: true } : x < 0.3 ? { excluded: false } : {}; })(), // ver 0.06
       ...(rnd() < 0.25 ? { closedMonth: ym(int(start + 1, Math.min(2100 * 12 + 11, M1 + 2))) } : rnd() < 0.05 ? { closedMonth: null } : {}),
     });
   }
@@ -62,7 +63,7 @@ function genData() {
 
 test(`무작위 대조 ${N}건`, () => {
   let checks = 0;
-  const seen = { closedHidden: 0, closedDrop: 0, carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0 };
+  const seen = { closedHidden: 0, closedDrop: 0, carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0, excludedEffect: 0 };
   for (let i = 0; i < N; i++) {
     const data = genData();
     const m = ym(int(M0 + 1, M1));
@@ -97,6 +98,12 @@ test(`무작위 대조 ${N}건`, () => {
     assert.equal(mt.length, Math.max(0, tt2 - mf + 1));
     for (const row of mt) { const { month, ...rest } = row; assert.deepEqual(rest, R.refTotals(data, month), `monthlyTotals ${month} ${ctx}`); }
     assert.equal(R.refVerify(data, m), true, `verify ref ${ctx}`);
+    // 8-6: 뺀 자산이 실제로 결과를 바꾼 경우 세기 (excluded를 모두 없앤 데이터와 비교)
+    if (data.assets.some((a) => a.excluded === true)) {
+      const all = { ...data, assets: data.assets.map(({ excluded, ...rest }) => rest) };
+      if (JSON.stringify(R.refTotals(all, m)) !== JSON.stringify(tt) || R.refAppStartMonth(all) !== C.appStartMonth(data) ||
+          JSON.stringify(R.refChange(all, m)) !== JSON.stringify(ch)) seen.excludedEffect++;
+    }
 
     // 목표: 99.9% 경계를 일부러 만들기 (지금 순자산 바로 위 목표)
     const nn = C.totals(data, m).net;
@@ -120,6 +127,7 @@ test(`무작위 대조 ${N}건`, () => {
   }
   console.log(`대조 ${N}건 · 비교 ${checks}번 · 다른 값 0`);
   console.log(`겪어 본 경우: ${JSON.stringify(seen)}`);
+  assert.ok(seen.excludedEffect > 0, "뺀 자산(excluded: true)이 결과를 바꾼 경우가 없음");
   if (N >= 100000) for (const [k, v] of Object.entries(seen)) assert.ok(v >= 1000, `무작위 입력이 '${k}' 경우를 충분히 만들지 못함: ${v}`);
 });
 
@@ -156,6 +164,12 @@ test("깨진 데이터는 계산을 멈춤", () => {
     { kinds: [ok], assets: [{ ...good, closedMonth: "2025-12" }] },
     { kinds: [ok], assets: [{ ...good, closedMonth: "2026-13" }] },
     { kinds: [ok], assets: [{ ...good, closedMonth: "2101-01" }] },
+    { kinds: [ok], assets: [{ ...good, excluded: "true" }] },
+    { kinds: [ok], assets: [{ ...good, excluded: 1 }] },
+    { kinds: [ok], assets: [{ ...good, excluded: 0 }] },
+    { kinds: [ok], assets: [{ ...good, excluded: null }] },
+    { kinds: [ok], assets: [{ ...good, excluded: "false" }] },
+    { kinds: [ok], assets: [good, { ...good, id: "b", excluded: {} }] },
   ];
   for (const b of broken) {
     const data = { settings: { showDebt: false }, ...b };

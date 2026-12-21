@@ -104,6 +104,9 @@ function validateAsset(asset, isDebt = false) {
       if (v < 0 || BigInt(v) >= LIMIT) throw new Error("principal out of range at " + key);
     }
   }
+  // ver 0.06: excluded (absent/undefined = false) must be a boolean
+  const ex = asset.excluded;
+  if (ex !== undefined && ex !== true && ex !== false) throw new Error("bad excluded: " + String(ex));
   const h = asset.history;
   if (h !== undefined && h !== "new" && h !== "now" && h !== "filled") throw new Error("bad history: " + String(h));
   // 8-3 additions: filledMonths entries valid, not before startMonth, present in records
@@ -123,6 +126,10 @@ function validateAsset(asset, isDebt = false) {
 function closedIndex(asset) {
   const cm = asset.closedMonth;
   return cm === null || cm === undefined ? null : monthIndex(cm);
+}
+// 8-6: assets with excluded === true are left out of every multi-asset calculation
+function counted(data) {
+  return (data.assets || []).filter((a) => a.excluded !== true);
 }
 function historyOf(asset) {
   return asset.history === undefined ? "new" : asset.history;
@@ -189,7 +196,7 @@ function totalsBig(data, month) {
   monthIndex(month);
   let life = ZERO, retire = ZERO, debt = ZERO;
   let hasLife = false, hasRetire = false, hasDebt = false;
-  for (const a of data.assets || []) {
+  for (const a of counted(data)) {
     const g = groupOf(data, a);
     const v = valueBig(a, month);
     if (v === null) continue;
@@ -232,7 +239,7 @@ export function refChange(data, month) {
   const prev = totalsBig(data, pm).net;
   if (now === null || prev === null) return null;
   let diff = ZERO;
-  for (const a of data.assets) {
+  for (const a of counted(data)) {
     const sg = signOf(data, a);
     if (sg === ZERO) continue;
     const cur = valueBig(a, month);
@@ -347,7 +354,7 @@ export function refGoalTenths(data, month, target, kind, periodStartMonth) {
     const baseNet = totalsBig(data, sp).net;
     if (baseNet === null) return null;
     let saved = ZERO;
-    for (const a of data.assets) {
+    for (const a of counted(data)) {
       const sg = signOf(data, a);
       if (sg === ZERO) continue;
       const cur = valueBig(a, month);
@@ -373,7 +380,7 @@ export function refGoalTenths(data, month, target, kind, periodStartMonth) {
 export function refAppStartMonth(data) {
   refValidateData(data);
   let best = null;
-  for (const a of data.assets) {
+  for (const a of counted(data)) {
     const g = groupOf(data, a);
     if (g !== "life" && g !== "retire") continue; // debt not counted (8-1)
     const st = monthIndex(a.startMonth);
@@ -407,7 +414,7 @@ export function refVerify(data, month) {
   // second path: one pass over assets, grouped sums done differently
   let lifeRetire = ZERO, all = ZERO;
   const groups = new Map((data.kinds || []).map((k) => [k.id, k.group]));
-  for (const a of data.assets || []) {
+  for (const a of counted(data)) {
     const g = groups.get(a.kindId);
     const v = valueBig(a, month);
     if (v === null) continue;

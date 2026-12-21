@@ -41,7 +41,8 @@ export function buildRows(state, month, edits = {}) {
           shown: shownValue(a, month, e, prev, cur),
         };
       });
-      if (rows.length) kinds.push({ kind, rows, subtotal: rows.reduce((s, r) => s + (r.shown.value ?? 0), 0) });
+      // 순자산에서 뺀 자산은 줄은 보이되 합계에 넣지 않음 (명세 8-6)
+      if (rows.length) kinds.push({ kind, rows, subtotal: rows.reduce((s, r) => s + (r.asset.excluded === true ? 0 : r.shown.value ?? 0), 0) });
     }
     if (kinds.length) groups.push({ group: g, kinds, total: kinds.reduce((s, k) => s + k.subtotal, 0) });
   }

@@ -140,6 +140,7 @@ export function updateAsset(state, id, form, thisMonth) {
     else if (parsed === null) delete next[f];
     else next[f] = parsed;
   }
+  if (form.included === false) next.excluded = true; else delete next.excluded; // 순자산에 넣기 (명세 8-6)
   const out = { ...state, assets: state.assets.map((a, j) => (j === i ? next : a)) };
   validateState(out);
   return out;
@@ -160,6 +161,7 @@ export function formFromAsset(a) {
   return {
     name: a.name, openDate: g(a.openDate), purpose: g(a.purpose), maturity: g(a.maturity), monthly: w(a.monthly), payDay: g(a.payDay),
     rate: g(a.rate), expected: w(a.expected), initialLoan: w(a.initialLoan), company: g(a.company), memo: g(a.memo),
+    included: a.excluded !== true,
   };
 }
 
@@ -187,4 +189,15 @@ export function isaMaturity(openDate) {
   const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   const d = Math.min(Number(m[3]), last);
   return `${y}-${m[2]}-${String(d).padStart(2, "0")}`;
+}
+
+// 순자산에 넣을 자산 한 번에 바꾸기 (설정 화면). map: { 자산 id: true(넣기) | false(빼기) }
+export function setIncluded(state, map) {
+  const out = { ...state, assets: state.assets.map((a) => {
+    if (!(a.id in map)) return a;
+    const { excluded, ...rest } = a;
+    return map[a.id] === false ? { ...rest, excluded: true } : rest;
+  }) };
+  validateState(out);
+  return out;
 }

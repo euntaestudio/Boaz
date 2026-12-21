@@ -115,6 +115,7 @@ export function validateData(data) {
         if (v < 0 || v >= AMOUNT_LIMIT) throw new Error(`원금이 범위 밖: ${a.id} ${k}`);
       }
     }
+    if (a.excluded !== undefined && typeof a.excluded !== "boolean") throw new Error(`순자산 제외 값이 틀림: ${a.id}`);
     const isDebt = data.kinds.find((k) => k.id === a.kindId).group === "debt";
     for (const [k, v] of Object.entries(a.records || {})) {
       inYearRange(k);
@@ -149,6 +150,7 @@ export function totals(data, ym) {
   let life = 0, retire = 0, debt = 0;
   let visible = false;
   for (const asset of data.assets) {
+    if (asset.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
     const v = value(asset, ym);
     if (v === null) continue;
     const g = groupOf(data, asset);
@@ -179,6 +181,7 @@ export function change(data, ym) {
   if (!now.hasData || !before.hasData) return null;
   let diff = 0;
   for (const a of data.assets) {
+    if (a.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
     const sign = signOf(data, a);
     if (sign === 0) continue;
     const cur = value(a, ym);
@@ -290,6 +293,7 @@ export function goalTenths(data, ym, target, kind, periodStartMonth) {
     if (!totals(data, baseMonth).hasData) return null;
     let saved = 0;
     for (const a of data.assets) {
+      if (a.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
       const sign = signOf(data, a);
       if (sign === 0) continue;
       const cur = value(a, ym);
@@ -316,6 +320,7 @@ export function appStartMonth(data) {
   validateData(data);
   let best = null;
   for (const a of data.assets) {
+    if (a.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
     if (groupOf(data, a) === "debt") continue; // 부채는 세지 않음 (명세 8-1)
     const start = monthIndex(a.startMonth);
     const end = a.closedMonth ? monthIndex(a.closedMonth) : Infinity;
@@ -367,6 +372,7 @@ export function verify(data, ym) {
     const lifeRetireIds = new Set(data.kinds.filter((k) => k.group !== "debt").map((k) => k.id));
     let lifeRetire = 0, all = 0;
     for (const a of data.assets) {
+      if (a.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
       const v = value(a, ym);
       if (v === null) continue;
       all += v.value;
@@ -396,6 +402,7 @@ export function monthlyTotals(data, fromYm, toYm) {
   const life = new Array(n).fill(0), retire = new Array(n).fill(0), debt = new Array(n).fill(0);
   const visible = new Array(n).fill(false);
   for (const a of data.assets) {
+    if (a.excluded === true) continue; // 순자산에서 뺀 자산 (명세 8-6)
     const g = groupOf(data, a);
     const start = monthIndex(a.startMonth);
     const recs = Object.keys(a.records || {})

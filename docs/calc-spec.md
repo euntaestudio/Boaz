@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.05)
+# Boaz 계산 명세 (ver 0.06)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -19,7 +19,8 @@ data = {
     filledMonths: [ "YYYY-MM", ... ],         // filled일 때 앱이 채운 달 (계산에는 쓰지 않음, 되돌릴 때 앱이 씀)
     records: { "YYYY-MM": integer, ... },     // 그 달에 적은 금액 (총액). 증감 입력도 저장은 총액
     closedMonth: "YYYY-MM" | null,            // 정리한 달: 이 달부터 그 자산을 갖고 있지 않음 (만기·해지). 없으면 정리 안 함
-    principal: { "YYYY-MM": integer, ... }    // (ver 0.05, 없어도 됨) 그 달까지 넣은 원금 누적. 순자산 계산에는 안 씀
+    principal: { "YYYY-MM": integer, ... },   // (ver 0.05, 없어도 됨) 그 달까지 넣은 원금 누적. 순자산 계산에는 안 씀
+    excluded: boolean                         // (ver 0.06, 없으면 false) true면 순자산에서 뺀 자산 (8-6)
   } ]
 }
 ```
@@ -34,6 +35,7 @@ data = {
   - 자산 id가 겹침, 자산 이름이나 종류 이름이 글자(string)가 아님
   - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
   - closedMonth가 있는데 "YYYY-MM" 모양이 아니거나 범위 밖이거나, startMonth보다 늦지 않음 (closedMonth ≤ startMonth)
+  - excluded가 있는데 true/false가 아님 (ver 0.06)
   - principal이 있는데 객체가 아니거나, 달이 "YYYY-MM" 모양·범위 밖이거나, 금액이 안전한 정수가 아니거나 0보다 작거나 1조 이상 (ver 0.05)
 - closedMonth 이후(closedMonth 포함)의 기록은 지우지 않고 남겨 두되 계산에는 쓰지 않는다. 정리 취소(closedMonth를 없앰)하면 다시 쓴다.
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
@@ -150,6 +152,13 @@ data = {
 - diff = v − p (원 단위 정수, 음수 가능)
 - pctTenths = p > 0 이면 roundTenths(diff, p) (4번 변화율과 같은 반올림: 절댓값 기준 반 이상 올림, −0은 0), p = 0 이면 null (나눌 수 없음)
 - 돌려주는 값: { value: v, principal: p, diff, pctTenths }
+
+## 8-6. 순자산에서 뺀 자산 (ver 0.06, Tae 2026.12.21 월)
+
+- excluded가 true인 자산은 여러 자산을 모으는 모든 계산에서 없는 자산처럼 뺀다: 3번 totals, 4번 change, 8번 goalTenths, 8-1 appStartMonth, 8-4 monthlyTotals, 9번 verify.
+- 한 자산만 보는 계산(2번 value, 8-5 principalAt·gain, 7번 repaidTenths)은 그대로 한다 (자산 상세에는 금액이 보임).
+- excluded를 바꾸면 지난 달 합계까지 전부 바뀐다 (종류·묶음 옮기기와 같음).
+- 기록(records·principal)은 지우지 않는다. excluded를 false로 돌리면 다시 들어간다.
 
 ## 9. 앱 안 검산: verify(data, m)
 
