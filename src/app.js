@@ -9,7 +9,7 @@ import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsse
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.14";
+const VERSION = "0.15";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -96,6 +96,7 @@ try { hideAmounts = localStorage.getItem("boaz.hide") === "1"; } catch {}
 let homeRange = 6; // 6 | 12 | 0(전체)
 // 숨김: 보일 때와 같은 글자 수로 숫자만 •로 바꿈. 쉼표·'원' 자리가 숨기기 전과 같다 (Tae 2026.12.21 월)
 const hiddenText = (n) => won(n).replace(/\d/g, "•");
+const dateNoDay = (d) => d.replace(/-/g, ".");
 const showWon = (n) => (hideAmounts ? hiddenText(n) : won(n));
 // 숨김 글자: • 하나가 숫자 한 자리와 같은 폭이라 쉼표와 '원' 자리가 보일 때와 같다 (8자리 기준)
 function mask(n) {
@@ -226,22 +227,30 @@ function placeholder(title) {
 function openDatePicker(value, max, done) {
   const today = todayStr();
   let view = (value || today).slice(0, 7); // 보고 있는 달
-  let mode = "days"; // days | months
+  let mode = "days"; // days | years | months
   const body = h("div", { class: "cal" });
   const ym = (s) => [Number(s.slice(0, 4)), Number(s.slice(5, 7))];
   const pad = (n) => String(n).padStart(2, "0");
   const maxYm = max ? max.slice(0, 7) : null;
+  const clamp = (v) => (maxYm && v > maxYm ? maxYm : v);
   const shift = (n) => { const [y, m] = ym(view); const d = new Date(y, m - 1 + n, 1); const nv = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; if (maxYm && nv > maxYm) return; view = nv; draw(); };
+  let yearPage = null; // 연도 고르기에서 보이는 첫 해 (12년씩)
   let close;
   function draw() {
     body.textContent = "";
     const [y, m] = ym(view);
+    // 제목: 연도와 달을 따로 누름 (연도 → 연도 고르기, 달 → 1~12월). 화살표는 각자 옆에 (공통 규칙 33)
+    const part = (label, which) => h("button", { class: "cal-title" + (mode === which ? " on" : ""), "aria-label": which === "years" ? "연도 선택" : "달 선택",
+      onclick: () => { mode = mode === which ? "days" : which; if (mode === "years") yearPage = maxYm ? Math.min(y - 5, Number(maxYm.slice(0, 4)) - 11) : y - 5; draw(); } },
+      label, h("span", { class: "chev" + (mode === which ? " up" : ""), html: ICON.chev }));
+    let prev = null, next = null, prevOff = false, nextOff = false;
+    if (mode === "days") { prev = () => shift(-1); next = () => shift(1); nextOff = !!(maxYm && view >= maxYm); }
+    if (mode === "years") { prev = () => { yearPage -= 12; draw(); }; next = () => { yearPage += 12; draw(); }; nextOff = !!(maxYm && yearPage + 12 > Number(maxYm.slice(0, 4))); }
+    const nav = h("div", { class: "cal-nav" + (mode === "months" ? " gone" : "") },
+      h("button", { class: "icon-btn", "aria-label": "이전", html: ICON.prev, disabled: prevOff || !prev, onclick: () => prev?.() }),
+      h("button", { class: "icon-btn", "aria-label": "다음", html: ICON.next2, disabled: nextOff || !next, onclick: () => next?.() }));
+    body.append(h("div", { class: "cal-head" }, h("div", { class: "cal-titles" }, part(`${y}년`, "years"), part(`${m}월`, "months")), nav));
     if (mode === "days") {
-      body.append(h("div", { class: "cal-head" },
-        h("button", { class: "cal-title", onclick: () => { mode = "months"; draw(); } }, `${y}년 ${m}월`, h("span", { class: "chev", html: ICON.chev })),
-        h("div", { class: "cal-nav" },
-          h("button", { class: "icon-btn", "aria-label": "이전 달", html: ICON.prev, onclick: () => shift(-1) }),
-          h("button", { class: "icon-btn", "aria-label": "다음 달", html: ICON.next2, disabled: !!(maxYm && view >= maxYm), onclick: () => shift(1) }))));
       body.append(h("div", { class: "cal-week" }, ["일", "월", "화", "수", "목", "금", "토"].map((w) => h("span", { text: w }))));
       const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
       const cells = [];
@@ -254,18 +263,19 @@ function openDatePicker(value, max, done) {
       }
       while (cells.length < 42) cells.push(h("span"));
       body.append(h("div", { class: "cal-grid" }, cells));
+    } else if (mode === "years") {
+      body.append(h("div", { class: "cal-months" }, Array.from({ length: 12 }, (_, i) => {
+        const yy = yearPage + i;
+        const off = !!(maxYm && `${yy}-01` > maxYm) || yy < 1970 || yy > 2100;
+        return h("button", { class: "cal-mon" + (yy === y ? " sel" : ""), disabled: off, text: `${yy}년`, onclick: () => { view = clamp(`${yy}-${pad(m)}`); mode = "days"; draw(); } });
+      })));
     } else {
-      body.append(h("div", { class: "cal-head" },
-        h("button", { class: "cal-title", onclick: () => { mode = "days"; draw(); } }, `${y}년`, h("span", { class: "chev up", html: ICON.chev })),
-        h("div", { class: "cal-nav" },
-          h("button", { class: "icon-btn", "aria-label": "이전 해", html: ICON.prev, onclick: () => { view = `${y - 1}-${pad(m)}`; draw(); } }),
-          h("button", { class: "icon-btn", "aria-label": "다음 해", html: ICON.next2, disabled: !!(maxYm && `${y + 1}-01` > maxYm), onclick: () => { view = `${y + 1}-${pad(maxYm && `${y + 1}-${pad(m)}` > maxYm ? Number(maxYm.slice(5)) : m)}`; draw(); } }))));
       body.append(h("div", { class: "cal-months" }, Array.from({ length: 12 }, (_, i) => {
         const v = `${y}-${pad(i + 1)}`;
         return h("button", { class: "cal-mon" + (v === view ? " sel" : ""), disabled: !!(maxYm && v > maxYm), text: `${i + 1}월`, onclick: () => { view = v; mode = "days"; draw(); } });
       })));
     }
-    body.append(h("div", { class: "cal-foot" },
+  body.append(h("div", { class: "cal-foot" },
       h("button", { class: "text-btn", text: "지우기", onclick: () => { close(); done(null); } }),
       h("button", { class: "text-btn", text: "오늘", onclick: () => { if (max && today > max) return; close(); done(today); } })));
   }
@@ -882,7 +892,8 @@ function openInfo(a) {
     const v = a[k];
     if (v === null || v === undefined || v === "") return h("span", { text: "-" });
     if (["monthly", "expected", "initialLoan"].includes(k)) return h("span", {}, wonNode(v), unit("u15"));
-    if (k === "openDate" || k === "maturity") return h("span", { text: dateDot(v) });
+    if (k === "openDate") return h("span", { text: dateNoDay(v) });
+    if (k === "maturity") return h("span", { text: dateDot(v) });
     if (k === "startMonth") return h("span", { text: monthDot(v) });
     if (k === "payDay") return h("span", { text: `매달 ${v}일` });
     if (k === "rate") return h("span", { text: `${v}%` });
@@ -947,9 +958,10 @@ function formScreen() {
     const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
     let korEl = null;
     if (def.kind === "date") {
-      const shown = h("span", { class: "shown", text: f[key] ? dateDot(f[key]) : "" });
+      const fmt = key === "openDate" ? dateNoDay : dateDot; // 개설일은 요일 없이 (Tae 2026.12.21 월)
+      const shown = h("span", { class: "shown", text: f[key] ? fmt(f[key]) : "" });
       const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
-        shown.textContent = v ? dateDot(v) : "";
+        shown.textContent = v ? fmt(v) : "";
         if (key === "maturity") f.maturityAuto = false;
         if (key === "openDate" && kind.template === "isa" && (!f.maturity || f.maturityAuto)) {
           const mt = isaMaturity(v);
