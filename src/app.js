@@ -3,14 +3,14 @@
 import { loadState, saveState, emptyState, keepBeforeRestore, withDefaultKinds } from "./store.js";
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange, validateState } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain, checkAmount } from "./calc.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain, checkAmount, goalProgress } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded, fxEntryOf } from "./assetadd.js";
 import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.27";
+const VERSION = "0.28";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -35,6 +35,7 @@ function h(tag, attrs = {}, ...kids) {
 }
 const unit = (cls) => h("span", { class: cls, text: "원" });
 const ICON = {
+  grip: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   back: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
   down: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   open: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -882,6 +883,72 @@ async function saveMonthly() {
 const GROUP_NAME = { life: "생활 자산", retire: "노후 자산", debt: "부채" };
 function visibleGroups() { return state.settings?.showDebt ? ["life", "retire", "debt"] : ["life", "retire"]; }
 
+// ---------- 저축 목표 (명세 8, 화면은 F '자산 2' 시안) ----------
+// state.goals[0] 하나만 씀: { kind: "net" | "period", target, start?, title? }
+function goalTitle(g) {
+  if (g.title) return g.title;
+  if (g.kind === "net") return "순자산 목표";
+  return g.start.endsWith("-01") ? `${g.start.slice(0, 4)}년 저축 목표` : `${monthDot(g.start)}부터 저축 목표`;
+}
+function goalBlock(now) {
+  const g = (state.goals || [])[0];
+  if (!g) return h("button", { class: "goal-empty text-btn", text: "+ 저축 목표 정하기", onclick: () => openGoalSheet() });
+  const p = goalProgress(state, now, g.target, g.kind, g.start);
+  const pct = p === null ? null : Math.max(0, Math.min(100, p.tenths / 10));
+  return h("button", { class: "goal", "aria-label": `${goalTitle(g)} 고치기`, onclick: () => openGoalSheet(g) },
+    h("div", { class: "goal-top" },
+      h("div", {}, h("div", { class: "goal-lb", text: goalTitle(g) }),
+        h("div", { class: "goal-pct", text: p === null ? "-" : hideAmounts ? "•••" : `${(p.tenths / 10).toFixed(1)}%` })),
+      h("div", { class: "goal-amt" },
+        p === null ? h("span", { text: g.kind !== "period" ? "기록이 쌓이면 보여요" : now < g.start ? "기간이 시작되면 보여요" : `${monthDot(prevMonth(g.start))} 기록이 있어야 계산돼요` }) : h("span", {}, wonNode(p.value), "원"),
+        h("br"), h("span", { class: "of" }, "/ ", wonNode(g.target), "원"))),
+    h("div", { class: "goal-bar" }, h("div", { style: `width:${hideAmounts || pct === null ? 0 : pct}%` })));
+}
+function openGoalSheet(g) {
+  const now = thisMonth();
+  const f = { kind: g?.kind || "net", target: g ? groupDigits(String(g.target)) : "", start: g?.start || `${now.slice(0, 4)}-01`, title: g?.title || "" };
+  const err = h("p", { class: "err hidden" });
+  const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
+  const body = h("div", {});
+  const help = { net: "지금 순자산이 목표 금액에 얼마나 가까운지 보여요.", period: "시작 달부터 늘어난 순자산을 모은 금액으로 세요. 주식이 오른 만큼도 들어가요." };
+  const months = []; const base = monthIndex(now);
+  for (let i = base + 12; i >= base - 36; i--) months.push(monthString(i));
+  const paint = () => {
+    const kindBtns = h("div", { class: "modes goal-kind", role: "radiogroup", "aria-label": "목표 종류" },
+      [["net", "순자산 목표"], ["period", "기간 안에 모으기"]].map(([k, label]) => h("button", { class: f.kind === k ? "on" : "", role: "radio", "aria-checked": String(f.kind === k), text: label,
+        onclick: () => { f.kind = k; paint(); } })));
+    const amt = amountRow("목표 금액", f.target);
+    amt.input.addEventListener("input", () => { f.target = amt.input.value; err.classList.add("hidden"); });
+    const startRow = f.kind !== "period" ? null : (() => {
+      const sel = h("select", { "aria-label": "시작 달", onchange: (e) => { f.start = e.target.value; shown.textContent = monthDot(f.start); } },
+        months.map((m) => h("option", { value: m, text: monthDot(m), ...(m === f.start ? { selected: true } : {}) })));
+      const shown = h("span", { class: "shown", text: monthDot(f.start) });
+      return h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "시작 달" }), h("div", { class: "field sel-field" }, shown, sel)));
+    })();
+    const title = h("input", { type: "text", autocomplete: "off", maxlength: 30, class: "txt", "aria-label": "목표 이름", placeholder: goalTitle({ ...f, title: "" }), value: f.title, oninput: (e) => { f.title = e.target.value; } });
+    body.replaceChildren(...[kindBtns, h("p", { class: "goal-help", text: help[f.kind] }), amt.el, startRow,
+      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "이름" }), h("div", { class: "field" }, title)))].filter(Boolean));
+  };
+  paint();
+  sheetDone((done) => [
+    h("div", { class: "q", text: g ? "저축 목표 고치기" : "저축 목표 정하기" }),
+    body, err,
+    h("button", { class: "big-btn", onclick: () => {
+      const n = parseAmountText(f.target);
+      if (n === null || n < 1) return fail("목표 금액을 넣어 주세요.");
+      if (checkAmount(n, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
+      const goal = { kind: f.kind, target: n, ...(f.kind === "period" ? { start: f.start } : {}), ...(f.title.trim() ? { title: f.title.trim() } : {}) };
+      try { commitState({ ...state, goals: [goal] }, g ? "저축 목표를 수정했어요." : "저축 목표를 정했어요."); done(true); }
+      catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
+    } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
+    g ? h("button", { class: "text-btn danger center", text: "목표 지우기", onclick: async () => {
+      done(false);
+      const ok = await ask("저축 목표를 지울까요?", "자산 기록은 그대로예요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
+      if (ok) commitState({ ...state, goals: [] }, "저축 목표를 지웠어요.");
+    } }) : null,
+  ]);
+}
+
 function assetsScreen() {
   const now = thisMonth();
   const t = totals(state, now);
@@ -891,6 +958,7 @@ function assetsScreen() {
   return h("div", { class: "screen tabbed" },
     pageHead([h("span", { class: "t", text: "자산" }), h("span", { class: "tabs" }, h("span", { class: "on", text: "목록" }))],
       h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: openAdd })),
+    goalBlock(now),
     groups.length === 0 ? h("div", { class: "empty", text: "아직 추가한 자산이 없어요. 오른쪽 위 +를 눌러 추가해 주세요." }) : null,
     groups.map(({ g, kinds }) => h("section", { class: "list-group" },
       h("div", { class: "group-head" },
@@ -1250,6 +1318,28 @@ function fxBlock(rows, opt) {
     return { el, field: h("div", { class: "field" }, el, h("span", { class: "u18" + (unitText === "원" ? "" : " cur"), text: unitText })) };
   };
   const line = (label, field) => h("div", { class: "line" }, h("span", { class: "lb", text: label }), field);
+  // ≡ 손잡이를 잡고 위아래로 끌어 통화 순서 바꾸기 (Tae 2026.12.21 월). 놓은 자리의 가운데 높이로 새 순서를 정함
+  const dragHandle = (group, i) => {
+    const hd = h("span", { class: "grip", role: "button", "aria-label": "끌어서 순서 바꾸기", html: ICON.grip });
+    hd.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      hd.setPointerCapture(e.pointerId);
+      const groups = [...box.querySelectorAll(":scope > .fx-row")];
+      const mids = groups.map((g) => { const r = g.getBoundingClientRect(); return r.top + r.height / 2; });
+      const y0 = e.clientY;
+      group.classList.add("dragging");
+      const move = (ev) => { group.style.transform = `translateY(${ev.clientY - y0}px)`; };
+      const up = (ev) => {
+        hd.removeEventListener("pointermove", move); hd.removeEventListener("pointerup", up); hd.removeEventListener("pointercancel", up);
+        const mid = mids[i] + (ev.clientY - y0);
+        let to = mids.filter((m, j) => j !== i && m < mid).length;
+        group.style.transform = ""; group.classList.remove("dragging");
+        if (to !== i) { const [x] = rows.splice(i, 1); rows.splice(to, 0, x); paint(); opt.onChange(); }
+      };
+      hd.addEventListener("pointermove", move); hd.addEventListener("pointerup", up); hd.addEventListener("pointercancel", up);
+    });
+    return hd;
+  };
   const paint = () => {
     const kids = [];
     rows.forEach((row, i) => {
@@ -1261,7 +1351,9 @@ function fxBlock(rows, opt) {
           row.amt = row.amt ? groupDecimal(row.amt, decOf(row.currency)) : "";
           paint(); opt.onChange(); fetchIfNeeded(row);
         } }, CURRENCIES.map((c) => h("option", { value: c.code, text: `${c.code} · ${c.name}`, ...(c.code === row.currency ? { selected: true } : {}), ...(used.has(c.code) ? { disabled: true } : {}) })));
-        group.append(h("div", { class: "frow" }, line(rows.length > 1 ? `통화 ${i + 1}` : "통화", h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel))));
+        const lb = rows.length > 1 ? `통화 ${i + 1}` : "통화";
+        const labelEl = rows.length > 1 ? h("span", { class: "lb fx-lb" }, dragHandle(group, i), lb) : null;
+        group.append(h("div", { class: "frow" }, labelEl ? h("div", { class: "line" }, labelEl, h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel)) : line(lb, h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel))));
       }
       if (opt.amounts) {
         const a = input(row, "amt", opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, row.currency);
@@ -1271,11 +1363,7 @@ function fxBlock(rows, opt) {
           h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note));
       }
       if (opt.editCurrencies && rows.length > 1) {
-        // 보이는 순서 바꾸기·빼기 (Tae 2026.12.21 월). 맨 위·맨 아래에서는 회색으로 두어 자리가 움직이지 않게
-        const move = (d) => { const [x] = rows.splice(i, 1); rows.splice(i + d, 0, x); paint(); opt.onChange(); };
         group.append(h("div", { class: "fx-acts" },
-          h("button", { class: "text-btn", text: "위로", disabled: i === 0, onclick: () => move(-1) }),
-          h("button", { class: "text-btn", text: "아래로", disabled: i === rows.length - 1, onclick: () => move(1) }),
           h("button", { class: "text-btn", text: "이 통화 빼기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } })));
       }
       kids.push(group);

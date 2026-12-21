@@ -36,6 +36,14 @@ export function validateState(state) {
   if (s !== undefined && (s === null || typeof s !== "object" || Array.isArray(s))) throw new Error("설정 모양이 틀림");
   if (s && s.showDebt !== undefined && typeof s.showDebt !== "boolean") throw new Error("부채 보이기 값이 틀림");
   if (state.goals !== undefined && !Array.isArray(state.goals)) throw new Error("목표 모양이 틀림");
+  // 저축 목표 (명세 8): 종류·목표 금액(1원 이상 1조 미만 정수)·기간 시작 달·이름
+  for (const g of state.goals || []) {
+    if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("목표 모양이 틀림");
+    if (g.kind !== "net" && g.kind !== "period") throw new Error("목표 종류가 틀림");
+    if (!Number.isSafeInteger(g.target) || g.target < 1 || g.target >= 1_000_000_000_000) throw new Error("목표 금액이 틀림");
+    if (g.kind === "period" && (typeof g.start !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(g.start) || g.start < "1970-01" || g.start > "2100-12")) throw new Error("목표 시작 달이 틀림");
+    if (g.title !== undefined && (typeof g.title !== "string" || g.title.length > 30)) throw new Error("목표 이름이 틀림");
+  }
 }
 
 // ---------- 기록 범위 ----------

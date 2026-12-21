@@ -296,13 +296,18 @@ function capBelowTarget(numerator, target, r) {
   return numerator < target && r >= 1000 ? 999 : r; // 목표에 닿기 전에는 99.9%까지만
 }
 
+// 달성률과 그때 쓴 분자 (① 순자산, ② 모은 금액)를 같이 돌려줌. 화면의 '9,360,000원 / 12,000,000원'용
 export function goalTenths(data, ym, target, kind, periodStartMonth) {
+  const p = goalProgress(data, ym, target, kind, periodStartMonth);
+  return p === null ? null : p.tenths;
+}
+export function goalProgress(data, ym, target, kind, periodStartMonth) {
   validateData(data);
   if (!(target > 0)) return null;
   assertSafe(target, "target");
   const now = totals(data, ym);
   if (!now.hasData) return null;
-  if (kind === "net") return capBelowTarget(now.net, target, roundTenths(now.net, target));
+  if (kind === "net") return { value: now.net, tenths: capBelowTarget(now.net, target, roundTenths(now.net, target)) };
   if (kind === "period") {
     const m = monthIndex(ym);
     const s = monthIndex(periodStartMonth);
@@ -327,7 +332,7 @@ export function goalTenths(data, ym, target, kind, periodStartMonth) {
       }
       saved = assertSafe(saved + sign * (curV - base), "saved");
     }
-    return capBelowTarget(saved, target, roundTenths(saved, target));
+    return { value: saved, tenths: capBelowTarget(saved, target, roundTenths(saved, target)) };
   }
   throw new Error(`잘못된 목표 종류: ${kind}`);
 }

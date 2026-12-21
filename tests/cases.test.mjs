@@ -266,3 +266,21 @@ test("채운 달이 시작 달 앞이거나 기록에 없으면 데이터 오류
   const bad2 = base([asset({ id: "x", kindId: "k-life", name: "x", startMonth: "2026-10", history: "filled", filledMonths: ["2026-11"], records: { "2026-12": 1 } })]);
   assert.throws(() => totals(bad2, "2026-12"));
 });
+
+test("저축 목표 화면 숫자: 달성률과 같이 쓴 분자 (goalProgress)", async () => {
+  const { goalProgress } = await import("../src/calc.js");
+  const d1 = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 9360000 } })]);
+  assert.deepEqual(goalProgress(d1, "2026-12", 12000000, "net"), { value: 9360000, tenths: 780 });
+  const d2 = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 10000000, "2027-03": 13000000 } })]);
+  assert.deepEqual(goalProgress(d2, "2027-03", 12000000, "period", "2027-01"), { value: 3000000, tenths: 250 });
+  assert.equal(goalProgress(d2, "2027-03", 12000000, "period", "2026-12"), null);
+});
+
+test("저축 목표 데이터 검사", async () => {
+  const { validateState } = await import("../src/backup.js");
+  const d = base([]);
+  validateState({ ...d, goals: [{ kind: "net", target: 1 }, { kind: "period", target: 5, start: "2026-01", title: "올해" }] });
+  for (const g of [{ kind: "x", target: 1 }, { kind: "net", target: 0 }, { kind: "net", target: 1.5 }, { kind: "net", target: 1e12 },
+    { kind: "period", target: 1 }, { kind: "period", target: 1, start: "2026-13" }, { kind: "net", target: 1, title: 3 }, null])
+    assert.throws(() => validateState({ ...d, goals: [g] }), JSON.stringify(g));
+});

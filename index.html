@@ -152,6 +152,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .page-head .tabs { margin-left: 25px; font-size: 12px; line-height: 1.2; }
 .page-head .tabs .on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
 .list-group { margin: 45px 25px 0; }
+/* 저축 목표 (F '자산 2' 시안: 라벨 12 · 달성률 40 Light · 오른쪽 금액 12 · 막대 8) */
+.goal { display: block; width: calc(100% - 50px); margin: 30px 25px 0; text-align: left; }
+.goal-top { display: flex; justify-content: space-between; align-items: flex-end; }
+.goal-lb { font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.goal-pct { margin-top: 10px; font-size: 40px; font-weight: 300; line-height: 1.2; letter-spacing: -1px; }
+.goal-amt { text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.goal-amt .of { display: inline-block; margin-top: 5px; }
+.goal-bar { margin-top: 15px; height: 8px; border-radius: 4px; background: #DAD8D2; overflow: hidden; }
+.goal-bar > div { height: 8px; border-radius: 4px; background: var(--ink); }
+.goal-empty { margin: 25px 25px 0 auto; }
+.goal-kind { font-size: 15px; gap: 20px; margin: 20px 0 0; }
+.goal-help { margin: 10px 0 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .kind-label { padding-top: 20px; padding-bottom: 5px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }
 .item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .item .nm { font-size: 15px; line-height: 1.2; }
@@ -183,7 +195,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .fx-row + .fx-row { border-top: 1px solid var(--line); }
 .fx-block .text-btn.fx-add { display: block; margin: 10px 0 15px auto; }
 .fx-acts { display: flex; justify-content: flex-end; gap: 20px; margin: 0 0 5px; }
-.fx-acts .text-btn:disabled { color: var(--light); }
+.fx-lb { display: flex; align-items: center; gap: 10px; }
+.grip { display: inline-flex; width: 30px; height: 30px; margin: -5px -5px -5px -5px; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+.fx-row.dragging { position: relative; z-index: 5; background: var(--bg); box-shadow: 0 5px 20px rgba(0,0,0,.12); }
 .fx-block .fx-total:empty, .fx-block .note:empty { display: none; }
 .asset .fx-block .frow { border-bottom: 0; padding: 10px 0 0; }
 .fx-lines .home-change + .home-change { margin-top: 5px; }
