@@ -104,21 +104,41 @@ function validateAsset(asset, isDebt = false) {
       if (v < 0 || BigInt(v) >= LIMIT) throw new Error("principal out of range at " + key);
     }
   }
-  // ver 0.07: currency (absent/undefined = 원화 자산) must be in the 8-7 table;
-  // fx (absent/undefined = none) must be a plain object, needs currency, months in range,
-  // each entry converts (refFxToWon !== null) and equals records[month] exactly.
-  const cur = asset.currency;
-  if (cur !== undefined && !Object.prototype.hasOwnProperty.call(REF_FX_DECIMALS, cur)) throw new Error("bad currency: " + String(cur));
+  // ver 0.08 (8-7): a leftover ver 0.07 `currency` is an error (undefined = absent).
+  if (asset.currency !== undefined) throw new Error("leftover currency (ver 0.07 shape)");
+  // currencies (absent/undefined = 원화 자산): non-empty array, no duplicates, all in the 8-7 table; null is an error.
+  const curs = asset.currencies;
+  if (curs !== undefined) {
+    if (!Array.isArray(curs)) throw new Error("bad currencies");
+    if (curs.length === 0) throw new Error("empty currencies");
+    const seenCur = new Set();
+    for (const c of curs) {
+      if (!isFxCode(c)) throw new Error("bad currency in currencies: " + String(c));
+      if (seenCur.has(c)) throw new Error("duplicate currency: " + c);
+      seenCur.add(c);
+    }
+  }
+  // fx (absent/undefined = none): plain object, needs currencies, months in range,
+  // each month a non-empty object of table codes, each code converts, sum (refFxWon) equals records[month].
+  // fx month codes need not be in currencies (8-7).
   const fx = asset.fx;
   if (fx !== undefined) {
     if (fx === null || typeof fx !== "object" || Array.isArray(fx)) throw new Error("bad fx");
-    if (cur === undefined) throw new Error("fx without currency");
-    const dec = REF_FX_DECIMALS[cur];
+    if (curs === undefined) throw new Error("fx without currencies");
     for (const key of Object.keys(fx)) {
       if (!isDataMonth(key)) throw new Error("bad fx month: " + key);
       const e = fx[key];
-      const won = e !== null && typeof e === "object" ? refFxToWon(e.amt, e.rate, dec) : null;
-      if (won === null) throw new Error("fx not convertible at " + key);
+      if (e === null || typeof e !== "object" || Array.isArray(e)) throw new Error("fx month not an object at " + key);
+      const codes = Object.keys(e);
+      if (codes.length === 0) throw new Error("empty fx month at " + key);
+      for (const c of codes) {
+        if (!isFxCode(c)) throw new Error("unknown currency in fx at " + key + ": " + c);
+        const x = e[c];
+        const w = x !== null && typeof x === "object" ? refFxToWon(x.amt, x.rate, REF_FX_DECIMALS[c]) : null;
+        if (w === null) throw new Error("fx not convertible at " + key + " " + c);
+      }
+      const won = refFxWon(e);
+      if (won === null) throw new Error("fx sum not convertible at " + key);
       if (!Object.prototype.hasOwnProperty.call(recs, key) || recs[key] !== won) throw new Error("records differ from fx at " + key);
     }
   }
@@ -556,4 +576,57 @@ export function refFxToWon(amt, rate, dec) {
   if ((num % den) * 2n >= den) q += 1n;
   if (q > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   return Number(q);
+}
+
+function isFxCode(c) {
+  return typeof c === "string" && Object.prototype.hasOwnProperty.call(REF_FX_DECIMALS, c);
+}
+
+// 8-7 (ver 0.08): entry = { CODE: { amt, rate }, ... } (one or more codes).
+// Sum of per-code refFxToWon (each already rounded to won), in BigInt; null when the entry is
+// not a plain object, empty, has an unknown code, any part is null, or the sum is not a safe integer.
+// Codes are visited in sorted order (order must not matter).
+export function refFxWon(entry) {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const codes = Object.keys(entry).sort();
+  if (codes.length === 0) return null;
+  let sum = ZERO;
+  for (const c of codes) {
+    if (!isFxCode(c)) return null;
+    const x = entry[c];
+    if (x === null || typeof x !== "object") return null;
+    const w = refFxToWon(x.amt, x.rate, REF_FX_DECIMALS[c]);
+    if (w === null) return null;
+    sum += BigInt(w);
+  }
+  if (sum > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(sum);
+}
+
+// 8-7 ver 0.07 -> 0.08 migration. Pure: returns a new state; input untouched.
+// An asset with a `currency` key (not undefined) is migrated:
+//   currencies = [currency], fx[m] = { [currency]: { amt, rate } }, currency deleted, records untouched.
+// Other assets (원화, already new shape) are returned as-is.
+export function refUpgradeFx(state) {
+  if (!state || typeof state !== "object" || !Array.isArray(state.assets)) return state;
+  const assets = state.assets.map((a) => {
+    if (!a || typeof a !== "object" || a.currency === undefined) return a;
+    const cur = a.currency;
+    const out = {};
+    for (const k of Object.keys(a)) if (k !== "currency") out[k] = a[k];
+    out.currencies = [cur];
+    if (a.fx !== undefined && a.fx !== null && typeof a.fx === "object") {
+      const fx = {};
+      for (const m of Object.keys(a.fx)) {
+        const e = a.fx[m];
+        fx[m] = { [cur]: { amt: e.amt, rate: e.rate } };
+      }
+      out.fx = fx;
+    }
+    return out;
+  });
+  const out = {};
+  for (const k of Object.keys(state)) out[k] = state[k];
+  out.assets = assets;
+  return out;
 }

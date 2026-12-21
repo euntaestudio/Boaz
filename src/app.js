@@ -1,16 +1,16 @@
 // Boaz 앱 (ver 0.01): 앱 틀 + 매달 입력
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
-import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
+import { loadState, saveState, emptyState, keepBeforeRestore, withDefaultKinds } from "./store.js";
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange, validateState } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
 import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain, checkAmount } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
-import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded } from "./assetadd.js";
+import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded, fxEntryOf } from "./assetadd.js";
 import { demoState } from "./demo.js";
-import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord } from "./fx.js";
+import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.25";
+const VERSION = "0.26";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -497,15 +497,16 @@ async function doImport(text, err, close) {
   if (!ok) return;
   try {
     keepBeforeRestore(storage);
-    saveState(r.state, storage);
-    state = r.state;
+    const imported = withDefaultKinds(r.state); // 예전 백업에는 외화 통장 종류가 없을 수 있음
+    saveState(imported, storage);
+    state = imported;
   } catch { ask("불러오지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
   close(); render(); toast("백업을 불러왔어요.");
 }
 
 async function undoRestore() {
   let before;
-  try { before = JSON.parse(storage.getItem(KEEP_BEFORE)); } catch { before = null; }
+  try { before = upgradeFx(withDefaultKinds(JSON.parse(storage.getItem(KEEP_BEFORE)))); } catch { before = null; }
   if (!before) { toast("되돌릴 기록이 없어요."); return; }
   const ok = await ask("불러오기 전으로 되돌릴까요?", "지금 기록은 백업을 불러오기 전 기록으로 바뀌어요.", [{ label: "취소", value: false }, { label: "되돌리기", value: true, primary: true }]);
   if (!ok) return;
@@ -657,23 +658,7 @@ async function openMonthly(month) {
       { label: monthName(pm), value: pm }, { label: monthName(month), value: month, primary: true }]);
     month = pick;
   }
-  monthly = { month, edits: {}, collapsed: new Set(), rates: {} };
-  // 외화 통장 환율 받아 오기 (이번 달 입력일 때만. 지난 달은 그 달 환율을 몰라서 직접 적음)
-  if (month === thisMonth()) {
-    const codes = [...new Set(state.assets.filter((x) => x.currency && !x.closed).map((x) => x.currency))];
-    const mine = monthly;
-    for (const c of codes) fetchRate(c).then((r) => {
-      if (!r || monthly !== mine) return;
-      mine.rates[c] = r;
-      for (const x of state.assets.filter((y) => y.currency === c)) {
-        const e = mine.edits[x.id];
-        const inp = app.querySelector(`input[aria-label="${CSS.escape(x.name)} 환율"]`);
-        if (e && e.rateAuto && !(x.fx?.[month])) { e.fxRate = rateText(r.rate4); if (inp) { inp.value = e.fxRate; inp.dispatchEvent(new Event("input")); e.rateAuto = true; } }
-        const note = app.querySelector(`[data-fx-note="${CSS.escape(x.id)}"]`);
-        if (note) note.textContent = `유럽중앙은행 ${r.date.replace(/-/g, ".")} 환율`;
-      }
-    });
-  }
+  monthly = { month, edits: {}, collapsed: new Set() };
   render();
   window.scrollTo(0, 0);
 }
@@ -722,43 +707,32 @@ function monthlyScreen() {
       h("button", { class: "big-btn", disabled: !dirty, onclick: saveMonthly }, h("span", { text: "저장하기" }), h("span", { class: "arrow", text: "→" }))));
 }
 
-// 외화 통장 줄 (명세 8-7): 외화 금액과 환율을 적으면 원화 금액을 계산해 총액으로 넣음
+// 외화 통장 줄 (명세 8-7, ver 0.08): 통화마다 외화 금액과 환율. 원화 합계를 총액으로 넣음
 function fxAssetRow(r) {
-  const a = r.asset, cur = currencyOf(a.currency);
-  const saved = a.fx?.[monthly.month] || null;
-  const last = (() => { const ms = Object.keys(a.fx || {}).filter((m) => m < monthly.month).sort(); return ms.length ? a.fx[ms.at(-1)] : null; })();
+  const a = r.asset, month = monthly.month;
+  const saved = a.fx?.[month] || null, last = lastFx(a, month);
   const e = monthly.edits[a.id] || (monthly.edits[a.id] = { mode: "total", sign: "+",
-    fxAmt: saved ? groupDecimal(formatDecimal(saved.amt, cur.dec), cur.dec) : "",
-    fxRate: saved ? rateText(saved.rate) : monthly.rates?.[a.currency] ? rateText(monthly.rates[a.currency].rate4) : "",
-    rateAuto: !saved });
-  const sync = (first) => {
-    const show = (txt) => { wonEl.replaceChildren(...(txt ? [`원화 ${txt}`, unit("u12")] : [])); wonEl.classList.toggle("hidden", !txt); };
-    if (first === true && saved && !e.touched) { show(won(a.records[monthly.month])); return; }
-    const amt = parseDecimal(e.fxAmt || "", cur.dec), rate = parseDecimal(e.fxRate || "", 4);
-    if (!e.fxAmt) { delete e.text; }
-    else { const w = amt !== null && rate ? fxToWon(amt, rate, cur.dec) : null; e.text = w === null ? "?" : groupDigits(String(w)); }
-    show(e.text && e.text !== "?" ? e.text : "");
+    rows: a.currencies.map((c) => ({ currency: c,
+      amt: saved?.[c] ? amtText(saved[c].amt, c) : "",
+      rate: saved?.[c] ? rateText(saved[c].rate) : last?.[c] ? rateText(last[c].rate) : "",
+      rateAuto: !saved?.[c] })) });
+  const placeholders = Object.fromEntries(a.currencies.filter((c) => last?.[c] && !saved?.[c]).map((c) => [c, amtText(last[c].amt, c)]));
+  const sync = () => {
+    const entry = monthlyFxEntry(a, e, month);
+    if (entry === undefined) delete e.text;
+    else e.text = entry === null ? "?" : groupDigits(String(fxWon(entry)));
     refreshTotals();
   };
-  const mk = (key, dec, label, u) => h("div", { class: "field" },
-    h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": `${a.name} ${label}`, value: e[key] || "", maxlength: 20,
-      placeholder: key === "fxAmt" && last && !saved ? groupDecimal(formatDecimal(last.amt, cur.dec), cur.dec) : "",
-      "data-fx": key, oninput: (ev) => { ev.target.value = groupDecimal(ev.target.value, dec); e[key] = ev.target.value; if (key === "fxRate" && ev.isTrusted !== false) e.rateAuto = false; e.touched = true; sync(); } }),
-    h("span", { class: "u18" + (u === "원" ? "" : " cur"), text: u }));
-  const wonEl = h("div", { class: "sub hidden" });
-  const rateNote = h("div", { class: "sub", "data-fx-note": a.id, text: monthly.rates?.[a.currency] ? `유럽중앙은행 ${monthly.rates[a.currency].date.replace(/-/g, ".")} 환율` : "" });
+  const block = fxBlock(e.rows, { amounts: true, editCurrencies: false, fetch: month === thisMonth() && !saved, placeholders, onChange: sync });
   const node = h("div", { class: "asset" },
     h("div", { class: "asset-top" }, h("span", { class: "asset-name" }, a.name, a.excluded === true ? h("small", { class: "ex-tag", text: "순자산 제외" }) : null)),
-    h("div", { class: "entry" }, mk("fxAmt", cur.dec, "외화 금액", cur.code)),
-    h("div", { class: "entry fx-rate" }, mk("fxRate", 4, "환율", "원")),
-    rateNote, wonEl,
+    block,
     r.prevValue === null ? null : h("div", { class: "sub" }, `저번 달 ${won(r.prevValue)}`, unit("u12")));
-  queueMicrotask(() => sync(true));
   return node;
 }
 
 function assetRow(r) {
-  if (r.kind.template === "fx" && currencyOf(r.asset.currency)) return fxAssetRow(r);
+  if (r.kind.template === "fx" && Array.isArray(r.asset.currencies)) return fxAssetRow(r);
   const e = monthly.edits[r.asset.id] || {};
   const mode = r.mode;
   const setEdit = (patch) => { monthly.edits[r.asset.id] = { mode, sign: "+", ...e, ...patch }; };
@@ -854,11 +828,11 @@ async function leaveMonthly() {
 function withFx(changes, month, edits) {
   return changes.map((c) => {
     const a = state.assets.find((x) => x.id === c.assetId), e = edits[c.assetId];
-    if (!a?.currency || !e?.fxAmt) return c;
-    const cur = currencyOf(a.currency);
-    const amt = parseDecimal(e.fxAmt, cur.dec), rate = parseDecimal(e.fxRate, 4);
-    if (fxToWon(amt, rate, cur.dec) !== c.value) throw new Error("원화 금액이 맞지 않음");
-    return { ...c, fx: { amt, rate } };
+    if (!Array.isArray(a?.currencies) || !e?.rows) return c;
+    const entry = monthlyFxEntry(a, e, month);
+    if (entry === undefined) return c;
+    if (!entry || fxWon(entry) !== c.value) throw new Error("원화 금액이 맞지 않음");
+    return { ...c, fx: entry };
   });
 }
 
@@ -992,46 +966,38 @@ function swipeToDelete(row, a, m) {
 // 자산 상세 달별 기록에서 한 달을 눌러 그 달 금액 고치기 (Tae 2026.12.21 월)
 // 외화 통장의 달 고치기: 외화 금액과 환율을 고치면 원화 금액을 다시 계산 (명세 8-7)
 async function openFxMonthEdit(a, m) {
-  const cur = currencyOf(a.currency);
-  const f = a.fx?.[m] || null;
-  const mk = (label, val, dec, u) => {
-    const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, value: val, maxlength: 20,
-      oninput: (e) => { e.target.value = groupDecimal(e.target.value, dec); sync(); } });
-    return { input, el: h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: label }), h("div", { class: "field" }, input, h("span", { class: "u18" + (u === "원" ? "" : " cur"), text: u })))) };
-  };
-  const amtR = mk(`${monthName(m)} 외화 금액`, f ? groupDecimal(formatDecimal(f.amt, cur.dec), cur.dec) : "", cur.dec, cur.code);
-  const rateR = mk("환율", f ? rateText(f.rate) : "", 4, "원");
-  const wonEl = h("div", { class: "kor" });
-  rateR.el.append(wonEl);
-  const pv = value(a, prevMonth(m));
-  if (pv) amtR.el.append(h("div", { class: "kor", text: `저번 달 ${won(pv.value)}원` }));
-  const calc = () => {
-    const amt = parseDecimal(amtR.input.value, cur.dec), rate = parseDecimal(rateR.input.value, 4);
-    return amt !== null && rate ? { amt, rate, w: fxToWon(amt, rate, cur.dec) } : null;
-  };
-  function sync() { const c = calc(); wonEl.textContent = c && c.w !== null ? `원화 ${won(c.w)}원` : ""; }
-  sync();
+  const saved = a.fx?.[m] || null, last = lastFx(a, m);
+  const codes = [...new Set([...a.currencies, ...Object.keys(saved || {})])];
+  const rows = codes.map((c) => {
+    const src = saved?.[c] || last?.[c];
+    return { currency: c, amt: src ? amtText(src.amt, c) : "", rate: src ? rateText(src.rate) : "", rateAuto: !src };
+  });
   const err = h("p", { class: "err hidden" });
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
+  const block = fxBlock(rows, { amounts: true, editCurrencies: false, fetch: m === thisMonth(), onChange: () => err.classList.add("hidden") });
+  const pv = value(a, prevMonth(m));
   const v = value(a, m);
   const canClear = v && !v.carried && m !== a.startMonth;
   await sheetDone((done) => [
     h("div", { class: "meta", text: `${a.name} · ${monthDot(m)}` }),
     h("div", { class: "q", text: `${monthName(m)} 금액 고치기` }),
-    amtR.el, rateR.el, err,
+    block,
+    pv ? h("div", { class: "kor", text: `저번 달 ${won(pv.value)}원` }) : null,
+    err,
     h("button", { class: "big-btn", onclick: async () => {
-      if (!amtR.input.value.trim() && !rateR.input.value.trim()) return done(false);
-      const c = calc();
-      if (!c || c.w === null) return fail("외화 금액과 환율을 숫자로 넣어 주세요.");
-      if (checkAmount(c.w, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
+      if (rows.some((r) => !r.amt || !r.rate)) return fail("통화마다 외화 금액과 환율을 넣어 주세요.");
+      const entry = fxEntryOf(rows);
+      if (!entry) return fail("외화 금액과 환율을 숫자로 넣어 주세요.");
+      const w = fxWon(entry);
+      if (checkAmount(w, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
       try {
-        const plan = planSave(state, m, { [a.id]: { mode: "total", sign: "+", text: groupDigits(String(c.w)) } });
+        const plan = planSave(state, m, { [a.id]: { mode: "total", sign: "+", text: groupDigits(String(w)) } });
         const z = plan.issues.find((i) => i.kind === "zeroMore" || i.kind === "zeroLess");
         if (z) {
           const go = await ask(a.name, z.kind === "zeroMore" ? "0을 하나 더 넣지 않았는지 확인해 주세요." : "0을 빠뜨리지 않았는지 확인해 주세요.", [{ label: "수정", value: false }, { label: "저장", value: true, primary: true }]);
           if (!go) return;
         }
-        const next = applyChanges(state, m, [{ assetId: a.id, value: c.w, fx: { amt: c.amt, rate: c.rate } }]);
+        const next = applyChanges(state, m, [{ assetId: a.id, value: w, fx: entry }]);
         commitState(next, `${monthName(m)} 금액을 수정했어요.`); done(true);
       } catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
@@ -1040,7 +1006,7 @@ async function openFxMonthEdit(a, m) {
 }
 
 async function openMonthEdit(a, m) {
-  if (a.currency && currencyOf(a.currency)) return openFxMonthEdit(a, m);
+  if (Array.isArray(a.currencies)) return openFxMonthEdit(a, m);
   const kind = state.kinds.find((k) => k.id === a.kindId);
   const v = value(a, m);
   const entered = v && !v.carried;
@@ -1102,12 +1068,12 @@ function gainLine(a, m) {
 }
 // 외화 통장: 이 달 외화 금액과 환율 "1,200.50 USD · 환율 1,468.35원"
 function fxLine(a, m) {
-  const cur = currencyOf(a.currency);
-  if (!cur || hideAmounts) return null;
+  if (!Array.isArray(a.currencies) || hideAmounts) return null;
   const ms = Object.keys(a.fx || {}).filter((x) => x <= m).sort();
   if (!ms.length) return null;
   const f = a.fx[ms.at(-1)];
-  return h("div", { class: "home-change" }, h("span", { class: "lb", text: `${groupDecimal(formatDecimal(f.amt, cur.dec), cur.dec)} ${cur.code} · 환율 ${rateText(f.rate)}원` }));
+  return h("div", { class: "fx-lines" }, Object.entries(f).map(([c, v]) =>
+    h("div", { class: "home-change" }, h("span", { class: "lb", text: `${amtText(v.amt, c)} ${c} · 환율 ${rateText(v.rate)}원` }))));
 }
 function detailScreen() {
   const a = state.assets.find((x) => x.id === detail.id);
@@ -1204,8 +1170,7 @@ function kindScreen() {
       if (!kinds.length) return null;
       return h("section", { class: "group" },
         h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
-        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : k.id === "k-irp" ? { name: "IRP" } : k.template === "fx" ? { currency: "USD", fxRateAuto: true } : {}, touched: {} }; render(); window.scrollTo(0, 0);
-          if (k.template === "fx") fxFetchInto(adding.form, app.querySelector('[data-row="fxRate"] .note'), app.querySelector('input[data-key="fxRate"]')); } },
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : k.id === "k-irp" ? { name: "IRP" } : k.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
@@ -1226,33 +1191,118 @@ const FIELD = {
   company: { label: "금융사", kind: "text", max: 20 },
   memo: { label: "메모", kind: "text", max: 100 },
   principal: { label: "원금", kind: "won", note: "지금까지 넣은 금액이에요. 평가 손익을 보여 줄 때 써요." },
-  currency: { label: "통화", kind: "currency" },
-  fxAmt: { label: (m) => `${monthName(m)} 외화 금액`, kind: "fxamt" },
-  fxRate: { label: "환율", kind: "fxrate", note: "환율을 받아 오는 중이에요." },
 };
 // 환율 글자: 소수 넷째 자리까지, 끝의 0은 둘째 자리까지만 남김 (14683500 → 1,468.35)
 const rateText = (r4) => formatDecimal(r4, 4).replace(/(\.\d\d)0{1,2}$/, "$1");
-// 외화 칸이 바뀔 때마다 원화 금액(f.amount)과 안내 줄을 다시 맞춤
-function fxSync(f) {
-  const cur = currencyOf(f.currency);
-  const amt = cur ? parseDecimal(f.fxAmt || "", cur.dec) : null, rate = parseDecimal(f.fxRate || "", 4);
-  const w = cur && amt !== null && rate ? fxToWon(amt, rate, cur.dec) : null;
-  f.amount = w === null ? "" : groupDigits(String(w));
-  const el = app.querySelector("[data-fx-won]");
-  if (el) el.textContent = w === null ? "" : `원화 ${won(w)}원`;
+// ---------- 외화 통장 통화 줄 (명세 8-7, ver 0.08) ----------
+// rows: [{ currency, amt, rate, rateAuto, touched, note }]. amt·rate는 칸에 보이는 글자
+const decOf = (c) => currencyOf(c)?.dec ?? 2;
+const amtText = (n, c) => groupDecimal(formatDecimal(n, decOf(c)), decOf(c));
+function rowWon(r) {
+  const cur = currencyOf(r.currency);
+  if (!cur) return null;
+  const amt = parseDecimal(r.amt || "", cur.dec), rate = parseDecimal(r.rate || "", 4);
+  return amt !== null && rate ? fxToWon(amt, rate, cur.dec) : null;
 }
-async function fxFetchInto(f, noteEl, inputEl) {
-  const code = f.currency;
-  noteEl.textContent = "환율을 받아 오는 중이에요.";
+// 환율을 받아 자동 칸에 넣음. 받는 사이 통화를 바꿨으면 버림. 끝나면 그 줄의 지금 칸을 다시 찾아 고침
+async function fillRate(row, done) {
+  const code = row.currency;
+  row.fetched = code;
+  row.note = "환율을 받아 오는 중이에요.";
   const r = await fetchRate(code);
-  if (f.currency !== code) return;
-  if (!r) { noteEl.textContent = "환율을 받아 오지 못했어요. 직접 적어 주세요."; noteEl.dataset.default = noteEl.textContent; return; }
-  if (!f.fxRate || f.fxRateAuto) { f.fxRate = rateText(r.rate4); f.fxRateAuto = true; if (inputEl) inputEl.value = f.fxRate; }
-  noteEl.textContent = `유럽중앙은행 기준 ${r.date.replace(/-/g, ".")} 환율이에요. 다르면 고쳐 주세요.`;
-  noteEl.dataset.default = noteEl.textContent;
-  fxSync(f); refreshForm();
+  if (row.currency !== code) return;
+  if (!r) row.note = "환율을 받아 오지 못했어요. 직접 적어 주세요.";
+  else {
+    if (row.rateAuto || !row.rate) { row.rate = rateText(r.rate4); row.rateAuto = true; }
+    row.note = `유럽중앙은행 기준 ${r.date.replace(/-/g, ".")} 환율이에요. 다르면 고쳐 주세요.`;
+  }
+  done(row);
 }
-const BAD = { invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
+// opt: { amounts, editCurrencies, fetch, amtLabel, placeholders: { USD: "1,000.00" }, onChange }
+function fxBlock(rows, opt) {
+  const box = h("div", { class: "fx-block" });
+  const totalEl = h("div", { class: "kor fx-total" });
+  const upd = () => {
+    for (const row of rows) if (row.els) {
+      const w = rowWon(row);
+      row.els.won.textContent = opt.amounts && w !== null ? `원화 ${won(w)}원` : "";
+      row.els.note.textContent = row.note || "";
+      row.els.note.classList.toggle("hidden", !row.note);
+    }
+    const ws = rows.map(rowWon);
+    totalEl.textContent = opt.amounts && rows.length > 1 && ws.every((w) => w !== null) ? `원화 합계 ${won(ws.reduce((s, w) => s + w, 0))}원` : "";
+  };
+  const done = (row) => {
+    if (row.els && document.activeElement !== row.els.rate) row.els.rate.value = row.rate || "";
+    upd(); opt.onChange();
+  };
+  const fetchIfNeeded = (row) => { if (opt.fetch && row.rateAuto && row.fetched !== row.currency) fillRate(row, done); };
+  const input = (row, key, label, unitText) => {
+    const el = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, value: row[key] || "", maxlength: 20,
+      placeholder: key === "amt" ? opt.placeholders?.[row.currency] || "" : "",
+      oninput: (e) => {
+        e.target.value = groupDecimal(e.target.value, key === "rate" ? 4 : decOf(row.currency));
+        row[key] = e.target.value; row.touched = true;
+        if (key === "rate") row.rateAuto = false;
+        upd(); opt.onChange();
+      } });
+    return { el, field: h("div", { class: "field" }, el, h("span", { class: "u18" + (unitText === "원" ? "" : " cur"), text: unitText })) };
+  };
+  const line = (label, field) => h("div", { class: "line" }, h("span", { class: "lb", text: label }), field);
+  const paint = () => {
+    const kids = [];
+    rows.forEach((row, i) => {
+      const used = new Set(rows.filter((x) => x !== row).map((x) => x.currency));
+      const group = h("div", { class: "fx-row" });
+      if (opt.editCurrencies) {
+        const sel = h("select", { "aria-label": `통화 ${i + 1}`, onchange: (e) => {
+          row.currency = e.target.value; row.rate = ""; row.rateAuto = true; row.note = ""; row.touched = true;
+          row.amt = row.amt ? groupDecimal(row.amt, decOf(row.currency)) : "";
+          paint(); opt.onChange(); fetchIfNeeded(row);
+        } }, CURRENCIES.map((c) => h("option", { value: c.code, text: `${c.code} · ${c.name}`, ...(c.code === row.currency ? { selected: true } : {}), ...(used.has(c.code) ? { disabled: true } : {}) })));
+        group.append(h("div", { class: "frow" }, line(rows.length > 1 ? `통화 ${i + 1}` : "통화", h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel))));
+      }
+      if (opt.amounts) {
+        const a = input(row, "amt", opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, row.currency);
+        const r = input(row, "rate", opt.editCurrencies ? "환율" : `${row.currency} 환율`, "원");
+        row.els = { rate: r.el, won: h("div", { class: "kor" }), note: h("div", { class: "note" }) };
+        group.append(h("div", { class: "frow" }, line(opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, a.field)),
+          h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note));
+      }
+      if (opt.editCurrencies && rows.length > 1) group.append(h("button", { class: "text-btn fx-del", text: "이 통화 빼기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } }));
+      kids.push(group);
+    });
+    if (opt.editCurrencies && rows.length < CURRENCIES.length) kids.push(h("button", { class: "text-btn fx-add", text: "+ 통화 더하기", onclick: () => {
+      const code = CURRENCIES.find((c) => !rows.some((x) => x.currency === c.code)).code;
+      const row = { currency: code, amt: "", rate: "", rateAuto: true };
+      rows.push(row); paint(); opt.onChange(); fetchIfNeeded(row);
+    } }));
+    kids.push(totalEl);
+    box.replaceChildren(...kids);
+    upd();
+  };
+  paint();
+  rows.forEach(fetchIfNeeded);
+  return box;
+}
+// 매달 입력 외화 줄 → 그 달 기록. 아무 칸도 안 고쳤으면 undefined, 틀리면 null.
+// 비운 외화 금액은 저번 금액(없으면 0)을 이어 씀, 환율은 칸 값 (명세 8-7, Tae 2026.12.21 월)
+function monthlyFxEntry(a, e, month) {
+  if (!e?.rows || !e.rows.some((r) => r.touched && r.amt)) return undefined;
+  const last = lastFx(a, month);
+  const rows = e.rows.map((r) => ({ ...r, amt: r.amt || (last?.[r.currency] ? amtText(last[r.currency].amt, r.currency) : "0") }));
+  return fxEntryOf(rows);
+}
+function lastFx(a, month) {
+  const ms = Object.keys(a.fx || {}).filter((m) => m < month).sort();
+  if (!ms.length) return null;
+  // 통화마다 가장 늦은 기록
+  const out = {};
+  for (const m of ms) Object.assign(out, a.fx[m]);
+  return out;
+}
+
+const BAD = { dup: "같은 통화가 두 번 있어요.", invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
 
 function formScreen() {
   const now = thisMonth();
@@ -1260,6 +1310,12 @@ function formScreen() {
   const debt = kind.group === "debt";
   const f = adding.form;
   const row = (key) => {
+    if (key === "fxRows") {
+      // 외화 통장 통화 줄 (명세 8-7). 추가할 때는 금액·환율까지, 편집할 때는 통화 목록만
+      const block = fxBlock(f.fxRows, { amounts: !adding.editId, editCurrencies: true, fetch: !adding.editId, amtLabel: `${monthName(now)} 외화 금액`,
+        onChange: () => { const e = fxEntryOf(f.fxRows); f.amount = e ? groupDigits(String(fxWon(e))) : ""; adding.touched.fxRows = true; refreshForm(); } });
+      return h("div", { "data-row": "fxRows" }, block, h("div", { class: "note hidden" }));
+    }
     const def0 = FIELD[key];
     const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "ISA 의무 가입 기간은 3년이에요. 만기일이 다르면 고쳐 주세요." } : def0;
     const label = typeof def.label === "function" ? def.label(now, debt) : def.label;
@@ -1267,19 +1323,7 @@ function formScreen() {
     let field;
     const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
     let korEl = null;
-    if (def.kind === "currency") {
-      const sel = h("select", { "aria-label": label, onchange: (e) => { f.currency = e.target.value; f.fxRateAuto = true; f.fxRate = ""; const ri = app.querySelector('input[data-key="fxRate"]'); if (ri) ri.value = ""; const u = app.querySelector("[data-fx-unit]"); if (u) u.textContent = f.currency; fxSync(f); refreshForm(); fxFetchInto(f, app.querySelector('[data-row="fxRate"] .note'), ri); } },
-        CURRENCIES.map((c) => h("option", { value: c.code, text: `${c.code} · ${c.name}`, ...(c.code === f.currency ? { selected: true } : {}) })));
-      field = h("div", { class: "field sel-field" }, h("span", { class: "shown", text: f.currency }), sel);
-      sel.addEventListener("change", () => { field.querySelector(".shown").textContent = f.currency; });
-    } else if (def.kind === "fxamt" || def.kind === "fxrate") {
-      const dec = def.kind === "fxrate" ? 4 : currencyOf(f.currency)?.dec ?? 2;
-      const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, value: f[key] || "", "data-key": key, maxlength: 20,
-        oninput: (e) => { const d = def.kind === "fxrate" ? 4 : currencyOf(f.currency)?.dec ?? 2; e.target.value = groupDecimal(e.target.value, d); f[key] = e.target.value; if (key === "fxRate") f.fxRateAuto = false; adding.touched[key] = true; fxSync(f); refreshForm(); } });
-      field = h("div", { class: "field" }, input, def.kind === "fxrate" ? h("span", { class: "u18", text: "원" }) : h("span", { class: "u18 cur", "data-fx-unit": "", text: f.currency }));
-      if (def.kind === "fxrate") korEl = h("div", { class: "kor", "data-fx-won": "" });
-      void dec;
-    } else if (def.kind === "date") {
+    if (def.kind === "date") {
       const fmt = dateNoDay; // 개설일·만기일 모두 요일 없이 (Tae 2026.12.21 월)
       const shown = h("span", { class: "shown", text: f[key] ? fmt(f[key]) : "" });
       const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
@@ -1325,7 +1369,7 @@ function formScreen() {
     h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),
     h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
     h("div", { class: "desc", text: adding.editId ? "금액은 자산 화면의 달별 기록이나 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
-    section("01", "기본 정보", adding.editId ? ["name", "openDate"] : kind.template === "fx" ? ["name", "currency", "fxAmt", "fxRate", "openDate"] : ["name", "amount", "openDate"], false),
+    section("01", "기본 정보", kind.template === "fx" ? ["name", "fxRows", "openDate"] : adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
     // 순자산에 넣기: 추가 정보 아래, 정리·삭제 위 (Tae 2026.12.21 월)
@@ -1346,7 +1390,7 @@ function refreshForm() {
   const errors = checkForm(adding.editId ? { ...adding.form, amount: "0", editing: true } : adding.form, thisMonth(), kind);
   for (const r of app.querySelectorAll("[data-row]")) {
     const key = r.dataset.row;
-    const note = r.querySelector(".note");
+    const note = r.querySelector(":scope > .note");
     const err = adding.touched[key] && adding.form[key] && errors[key] && errors[key] !== "empty" ? BAD[errors[key]] || BAD.invalid : null;
     if (err) { note.textContent = err; note.classList.add("bad"); note.classList.remove("hidden"); }
     else if (note.dataset.default) { note.textContent = note.dataset.default; note.classList.remove("bad"); }
@@ -1356,7 +1400,7 @@ function refreshForm() {
 }
 
 async function leaveForm() {
-  const typed = adding.editId ? Object.keys(adding.touched).length > 0 : Object.keys(adding.touched).length > 0 || Object.entries(adding.form).some(([k, v]) => v && !["currency", "fxRate", "fxRateAuto", "amount", "name"].includes(k)) || (adding.form.name && adding.form.name !== ISA_DEFAULT_NAME && adding.form.name !== "IRP");
+  const typed = adding.editId ? Object.keys(adding.touched).length > 0 : Object.keys(adding.touched).length > 0 || Object.entries(adding.form).some(([k, v]) => v && !["fxRows", "amount", "name"].includes(k)) || (adding.form.name && adding.form.name !== ISA_DEFAULT_NAME && adding.form.name !== "IRP");
   if (typed) {
     const ok = await ask("저장하지 않고 나갈까요?", "적은 내용은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
     if (!ok) return;
@@ -1473,6 +1517,20 @@ function openQuestionSheet(q, now) {
 
 // 입력 중(키보드가 떠 있을 때)에는 화면 아래 고정 버튼을 숨겨, 키보드 위아래로 떠다니지 않게 한다
 document.addEventListener("focusin", (e) => { if (e.target.matches("input, textarea")) document.body.classList.add("typing"); });
+// 금액·숫자 칸을 누르면 적힌 숫자 전체를 골라 둠: 바로 치면 새로 적히고, 지우기 한 번에 비워짐 (Tae 2026.12.21 월)
+const NUM_INPUT = 'input[inputmode="numeric"], input[inputmode="decimal"]';
+const selectAll = (el) => { if (document.activeElement === el && el.value) try { el.setSelectionRange(0, el.value.length); } catch {} };
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!el.matches(NUM_INPUT)) return;
+  el.dataset.focusAt = String(Date.now());
+  setTimeout(() => selectAll(el), 0);
+});
+// 누른 손을 뗄 때 커서가 다시 놓이므로, 막 누른 칸이면 그때 한 번 더 전체를 고름
+document.addEventListener("click", (e) => {
+  const el = e.target;
+  if (el.matches?.(NUM_INPUT) && Date.now() - Number(el.dataset.focusAt || 0) < 600) selectAll(el);
+});
 document.addEventListener("focusout", (e) => { if (e.target.matches("input, textarea")) setTimeout(() => { if (!document.activeElement?.matches("input, textarea")) { document.body.classList.remove("typing"); window.scrollBy(0, 0); } }, 50); });
 
 // ---------- 그리기 ----------

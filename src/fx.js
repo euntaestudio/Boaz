@@ -84,10 +84,42 @@ export async function fetchRate(code, storage = globalThis.localStorage, today =
 }
 
 // 그 달 외화 기록 저장: fx[month] = { amt, rate }, records[month] = 원화. 둘이 늘 맞게 함께 씀
-export function fxRecord(asset, month, amountMinor, rate4) {
-  const cur = currencyOf(asset.currency);
-  if (!cur) throw new Error("통화 없음");
-  const won = fxToWon(amountMinor, rate4, cur.dec);
+// 그 달 여러 통화의 원화 합 (명세 8-7, ver 0.08): 통화마다 먼저 원 단위로 반올림한 뒤 더함. 틀리면 null
+export function fxWon(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const codes = Object.keys(entry);
+  if (!codes.length) return null;
+  let sum = 0;
+  for (const c of codes) {
+    const cur = currencyOf(c), f = entry[c];
+    if (!cur || !f || typeof f !== "object" || Array.isArray(f)) return null;
+    const w = fxToWon(f.amt, f.rate, cur.dec);
+    if (w === null) return null;
+    sum += w;
+    if (!Number.isSafeInteger(sum)) return null;
+  }
+  return sum;
+}
+
+// ver 0.07 모양(currency 하나, fx[m] = { amt, rate })을 ver 0.08 모양으로 (명세 8-7). 새 상태를 돌려줌
+export function upgradeFx(state) {
+  if (!state || !Array.isArray(state.assets) || !state.assets.some((a) => a && a.currency !== undefined)) return state;
+  return { ...state, assets: state.assets.map((a) => {
+    if (!a || a.currency === undefined) return a;
+    const { currency, fx, ...rest } = a;
+    const out = { ...rest, currencies: [currency] };
+    if (fx !== undefined) {
+      out.fx = fx && typeof fx === "object" && !Array.isArray(fx)
+        ? Object.fromEntries(Object.entries(fx).map(([m, f]) => [m, { [currency]: f }]))
+        : fx;
+    }
+    return out;
+  }) };
+}
+
+// 그 달 외화 기록 넣기: fx[month] = entry, records[month] = fxWon(entry)
+export function fxRecord(asset, month, entry) {
+  const won = fxWon(entry);
   if (won === null) throw new Error("외화 금액이나 환율이 틀림");
-  return { ...asset, fx: { ...(asset.fx || {}), [month]: { amt: amountMinor, rate: rate4 } }, records: { ...asset.records, [month]: won } };
+  return { ...asset, fx: { ...(asset.fx || {}), [month]: entry }, records: { ...asset.records, [month]: won } };
 }

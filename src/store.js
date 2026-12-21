@@ -1,6 +1,7 @@
 // Boaz 기록 저장 (기기 안 localStorage)
 // 기록은 이 기기에만 저장된다. 서버는 쓰지 않는다.
 import { validateState } from "./backup.js";
+import { upgradeFx } from "./fx.js";
 
 const KEY = "boaz.state.v1";
 const BEFORE_RESTORE_KEY = "boaz.beforeRestore.v1";
@@ -44,7 +45,7 @@ export function loadState(storage = globalThis.localStorage) {
   const text = storage.getItem(KEY);
   if (text === null) return emptyState();
   try {
-    const state = withDefaultKinds(JSON.parse(text));
+    const state = upgradeFx(withDefaultKinds(JSON.parse(text))); // 예전 모양은 읽을 때 옮김
     validateState(state);
     return state;
   } catch {

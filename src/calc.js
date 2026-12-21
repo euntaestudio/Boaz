@@ -1,4 +1,4 @@
-import { fxToWon, currencyOf } from "./fx.js";
+import { fxWon, currencyOf } from "./fx.js";
 // Boaz 계산 (ver 0.02)
 // 기준: docs/calc-spec.md. 금액은 모두 원 단위 정수. 부동소수점 계산을 쓰지 않는다.
 
@@ -117,17 +117,19 @@ export function validateData(data) {
       }
     }
     if (a.excluded !== undefined && typeof a.excluded !== "boolean") throw new Error(`순자산 제외 값이 틀림: ${a.id}`);
-    // 외화 통장 (명세 8-7): 통화가 있으면 알려진 통화, fx 기록이 있는 달은 원화 기록 = fxToWon(외화 금액, 환율)
-    if (a.currency !== undefined && a.currency !== null && !currencyOf(a.currency)) throw new Error(`모르는 통화: ${a.id}`);
+    // 외화 통장 (명세 8-7, ver 0.08): 통화 목록, 달마다 통화별 외화 금액·환율, 원화 기록 = fxWon
+    if (a.currency !== undefined) throw new Error(`예전 외화 모양이 남아 있음: ${a.id}`);
+    if (a.currencies !== undefined) {
+      if (!Array.isArray(a.currencies) || !a.currencies.length) throw new Error(`통화 목록이 틀림: ${a.id}`);
+      if (new Set(a.currencies).size !== a.currencies.length) throw new Error(`통화가 겹침: ${a.id}`);
+      for (const c of a.currencies) if (!currencyOf(c)) throw new Error(`모르는 통화: ${a.id}`);
+    }
     if (a.fx !== undefined) {
-      if (a.fx === null) throw new Error(`외화 기록 모양이 틀림: ${a.id}`);
-      if (typeof a.fx !== "object" || Array.isArray(a.fx)) throw new Error(`외화 기록 모양이 틀림: ${a.id}`);
-      const cur = currencyOf(a.currency);
-      if (!cur) throw new Error(`외화 기록에 통화가 없음: ${a.id}`);
+      if (a.fx === null || typeof a.fx !== "object" || Array.isArray(a.fx)) throw new Error(`외화 기록 모양이 틀림: ${a.id}`);
+      if (a.currencies === undefined) throw new Error(`외화 기록에 통화 목록이 없음: ${a.id}`);
       for (const [k, f] of Object.entries(a.fx)) {
         inYearRange(k);
-        if (!f || typeof f !== "object") throw new Error(`외화 기록 모양이 틀림: ${a.id} ${k}`);
-        const w = fxToWon(f.amt, f.rate, cur.dec);
+        const w = fxWon(f);
         if (w === null) throw new Error(`외화 금액·환율이 틀림: ${a.id} ${k}`);
         if (!a.records || a.records[k] !== w) throw new Error(`외화 기록과 원화 기록이 다름: ${a.id} ${k}`);
       }

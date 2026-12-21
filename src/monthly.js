@@ -122,8 +122,8 @@ export function applyChanges(state, month, changes) {
     assets: state.assets.map((a) => {
       const c = byId.get(a.id);
       if (!c) return a;
-      // 외화 통장 (명세 8-7): c.fx = { amt, rate }가 있으면 그 달 외화 기록도 같이 바꿈. 원화와 맞는지는 validateState가 확인
-      const fx = c.fx ? { fx: { ...(a.fx || {}), [month]: { amt: c.fx.amt, rate: c.fx.rate } } } : {};
+      // 외화 통장 (명세 8-7): c.fx = { 통화: { amt, rate }, ... }가 있으면 그 달 외화 기록도 같이 바꿈. 원화와 맞는지는 validateState가 확인
+      const fx = c.fx ? { fx: { ...(a.fx || {}), [month]: c.fx } } : {};
       return { ...a, records: { ...a.records, [month]: c.value === 0 ? 0 : c.value }, ...(c.allowNegative ? { allowNegative: true } : {}), ...fx };
     }),
   };

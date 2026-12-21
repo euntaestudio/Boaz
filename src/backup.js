@@ -1,6 +1,7 @@
 // Boaz 백업 (ver 0.02)
 // 기준: docs/backup-spec.md
 import { validateData, monthlyTotals, value, monthIndex, monthString } from "./calc.js";
+import { upgradeFx } from "./fx.js";
 
 export const BACKUP_FORMAT = 2; // 2: 정리(closedMonth) 추가. 1로 만든 파일도 그대로 읽음
 export const MAX_BACKUP_CHARS = 5_000_000; // 약 5MB 넘는 글자는 읽지 않음
@@ -112,13 +113,15 @@ export function readBackup(text) {
   if (!file || typeof file !== "object" || file.app !== APP) return { ok: false, reason: "notBoaz" };
   if (!Number.isInteger(file.format) || file.format < 1) return { ok: false, reason: "notBoaz" };
   if (file.format > BACKUP_FORMAT) return { ok: false, reason: "newerFormat" };
-  const state = file.state;
+  // 지문은 파일에 적힌 그대로의 기록으로 확인하고, 예전 외화 모양(ver 0.25)은 옮긴 뒤 검사 (명세 8-7)
+  let state;
   try {
+    state = upgradeFx(file.state);
     validateState(state);
   } catch {
     return { ok: false, reason: "brokenData" };
   }
-  if (typeof file.fingerprint !== "string" || file.fingerprint !== fingerprint(state)) return { ok: false, reason: "checkMismatch" };
+  if (typeof file.fingerprint !== "string" || file.fingerprint !== fingerprint(file.state)) return { ok: false, reason: "checkMismatch" };
   if (!file.check || typeof file.check !== "object") return { ok: false, reason: "checkMismatch" };
   const expected = monthlyCheck(state);
   const a = Object.keys(expected), b = Object.keys(file.check);
