@@ -9,7 +9,7 @@ import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsse
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.15";
+const VERSION = "0.16";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -240,16 +240,19 @@ function openDatePicker(value, max, done) {
     body.textContent = "";
     const [y, m] = ym(view);
     // 제목: 연도와 달을 따로 누름 (연도 → 연도 고르기, 달 → 1~12월). 화살표는 각자 옆에 (공통 규칙 33)
-    const part = (label, which) => h("button", { class: "cal-title" + (mode === which ? " on" : ""), "aria-label": which === "years" ? "연도 선택" : "달 선택",
+    const part = (label, which, cls) => h("button", { class: cls + (mode === which ? " on" : ""), "aria-label": which === "years" ? "연도 선택" : "달 선택",
       onclick: () => { mode = mode === which ? "days" : which; if (mode === "years") yearPage = maxYm ? Math.min(y - 5, Number(maxYm.slice(0, 4)) - 11) : y - 5; draw(); } },
       label, h("span", { class: "chev" + (mode === which ? " up" : ""), html: ICON.chev }));
-    let prev = null, next = null, prevOff = false, nextOff = false;
+    let prev = null, next = null, nextOff = false;
     if (mode === "days") { prev = () => shift(-1); next = () => shift(1); nextOff = !!(maxYm && view >= maxYm); }
     if (mode === "years") { prev = () => { yearPage -= 12; draw(); }; next = () => { yearPage += 12; draw(); }; nextOff = !!(maxYm && yearPage + 12 > Number(maxYm.slice(0, 4))); }
-    const nav = h("div", { class: "cal-nav" + (mode === "months" ? " gone" : "") },
-      h("button", { class: "icon-btn", "aria-label": "이전", html: ICON.prev, disabled: prevOff || !prev, onclick: () => prev?.() }),
-      h("button", { class: "icon-btn", "aria-label": "다음", html: ICON.next2, disabled: nextOff || !next, onclick: () => next?.() }));
-    body.append(h("div", { class: "cal-head" }, h("div", { class: "cal-titles" }, part(`${y}년`, "years"), part(`${m}월`, "months")), nav));
+    const hide = mode === "months" ? " gone" : "";
+    // 위 줄: 연도. 아래 줄: ‹ 달 › (달은 달력 가운데, Tae 2026.12.21 월)
+    body.append(h("div", { class: "cal-yrow" }, part(`${y}년`, "years", "cal-year")));
+    body.append(h("div", { class: "cal-head" },
+      h("button", { class: "icon-btn" + hide, "aria-label": "이전", html: ICON.prev, disabled: !prev, onclick: () => prev?.() }),
+      part(`${m}월`, "months", "cal-title"),
+      h("button", { class: "icon-btn" + hide, "aria-label": "다음", html: ICON.next2, disabled: nextOff || !next, onclick: () => next?.() })));
     if (mode === "days") {
       body.append(h("div", { class: "cal-week" }, ["일", "월", "화", "수", "목", "금", "토"].map((w) => h("span", { text: w }))));
       const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
@@ -526,6 +529,16 @@ function amountRow(label, initial) {
     oninput: (e) => { e.target.value = groupDigits(e.target.value); kor.textContent = korOf(e.target.value); } });
   return { input, el: h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: label }), h("div", { class: "field" }, input, unit("u18"))), kor) };
 }
+// 원금 + 이자(세후) 두 칸과 합계 줄. 합계가 받은 금액·재예치한 금액
+function principalInterest(curText, totalLabel) {
+  const p = amountRow("원금", curText), i = amountRow("이자 (세후)", "");
+  const sumV = h("span", { class: "v" });
+  const sum = h("div", { class: "sum-line" }, h("span", { class: "lb", text: totalLabel }), sumV);
+  const read = () => { const a = parseAmountText(p.input.value || "0"), b = parseAmountText(i.input.value || "0"); return a === null || b === null ? null : a + b; };
+  const draw = () => { const v = read(); sumV.replaceChildren(v === null ? "숫자를 확인해 주세요" : won(v), v === null ? "" : unit("u18")); }; // '원'은 위 칸의 '원'과 같은 자리
+  p.input.addEventListener("input", draw); i.input.addEventListener("input", draw); draw();
+  return { els: [p.el, i.el, sum], read };
+}
 function sheetDone(build) {
   return new Promise((resolve) => { let result = null; openSheet((close) => build((v) => { result = v; close(); }), () => resolve(result)); });
 }
@@ -562,7 +575,7 @@ async function maturityFlow(a, today, month) {
     const banks = receivingBanks(state, month);
     if (!banks.length) { await ask("받을 통장이 없어요.", "자산 탭에서 입출금 통장을 먼저 추가해 주세요. 다음에 앱을 열면 다시 물어볼게요.", [{ label: "확인", value: true, primary: true }]); return; }
     let sel = banks[0].id;
-    const amt = amountRow("받은 금액", curText);
+    const amt = principalInterest(curText, "받은 금액");
     const err = h("p", { class: "err hidden" });
     const list = h("div", { class: "bank-list" });
     const drawList = () => list.replaceChildren(...banks.map((b) => h("button", { class: "bank-opt" + (b.id === sel ? " on" : ""), "aria-pressed": String(b.id === sel), onclick: () => { sel = b.id; drawList(); } },
@@ -571,9 +584,9 @@ async function maturityFlow(a, today, month) {
     await sheetDone((done) => [
       h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
       h("div", { class: "q", text: "어느 통장으로 받았나요?" }),
-      list, amt.el, err,
+      list, ...amt.els, err,
       h("button", { class: "big-btn", onclick: () => {
-        const v = parseAmountText(amt.input.value);
+        const v = amt.read();
         if (!v) { err.textContent = "받은 금액을 적어 주세요."; err.classList.remove("hidden"); return; }
         try { commitState(receiveMaturity(state, a.id, sel, v, month), `${a.name}${eunNeun(a.name)} 정리하고 통장에 더했어요.`); done(true); }
         catch (e) { err.textContent = String(e.message).includes("이번 달 시작") ? "이번 달에 추가한 자산이라 정리할 수 없어요. 편집에서 삭제해 주세요." : "저장하지 못했어요. 금액을 확인해 주세요."; err.classList.remove("hidden"); }
@@ -582,18 +595,18 @@ async function maturityFlow(a, today, month) {
     return;
   }
   if (pick === "reinvest") {
-    const amt = amountRow("재예치한 금액", curText);
+    const amt = principalInterest(curText, "재예치한 금액");
     let newDate = "";
     const shown = h("span", { class: "shown ph", text: "선택" });
     const dateRow = h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "새 만기일" }),
-      h("div", { class: "field" }, shown, h("button", { class: "date-btn", "aria-label": "새 만기일", onclick: () => openDatePicker(newDate || null, null, (v) => { newDate = v || ""; shown.textContent = v ? dateDot(v) : "선택"; shown.classList.toggle("ph", !v); }) }))));
+      h("div", { class: "field" }, shown, h("button", { class: "date-btn", "aria-label": "새 만기일", onclick: () => openDatePicker(newDate || null, null, (v) => { newDate = v || ""; shown.textContent = v ? dateNoDay(v) : "선택"; shown.classList.toggle("ph", !v); }) }))));
     const err = h("p", { class: "err hidden" });
     await sheetDone((done) => [
       h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
       h("div", { class: "q", text: "재예치한 금액과 새 만기일" }),
-      amt.el, dateRow, err,
+      ...amt.els, dateRow, err,
       h("button", { class: "big-btn", onclick: () => {
-        const v = parseAmountText(amt.input.value);
+        const v = amt.read();
         if (!v) { err.textContent = "재예치한 금액을 적어 주세요."; err.classList.remove("hidden"); return; }
         if (!newDate || newDate <= today) { err.textContent = "새 만기일은 오늘 이후로 선택해 주세요."; err.classList.remove("hidden"); return; }
         try { commitState(reinvestMaturity(state, a.id, v, newDate, month, today), "재예치한 금액과 새 만기일을 저장했어요."); done(true); }
@@ -806,7 +819,7 @@ function assetsScreen() {
         assets.length === 1 && assets[0].name === k.name ? null
           : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + value(a, now).value, 0)), unit("u12"))),
         assets.map((a) => {
-          const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateDot(a.maturity)}` : null;
+          const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null;
           return h("button", { class: "item", onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
             h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
@@ -878,7 +891,12 @@ function detailScreen() {
 }
 
 function openEdit(a) {
-  adding = { step: "form", kindId: a.kindId, form: formFromAsset(a), touched: {}, editId: a.id };
+  const form = formFromAsset(a);
+  // ISA 만기일이 개설일 3년 뒤 그대로면, 편집에서 개설일을 바꿀 때 만기일도 따라 바뀜
+  const tpl = state.kinds.find((k) => k.id === a.kindId)?.template;
+  if (tpl === "isa" && form.maturity && form.maturity === isaMaturity(form.openDate)) form.maturityAuto = true;
+  if (tpl === "isa" && !form.maturity) form.maturityAuto = true;
+  adding = { step: "form", kindId: a.kindId, form, touched: {}, editId: a.id };
   detail = null; render(); window.scrollTo(0, 0);
 }
 
@@ -893,7 +911,7 @@ function openInfo(a) {
     if (v === null || v === undefined || v === "") return h("span", { text: "-" });
     if (["monthly", "expected", "initialLoan"].includes(k)) return h("span", {}, wonNode(v), unit("u15"));
     if (k === "openDate") return h("span", { text: dateNoDay(v) });
-    if (k === "maturity") return h("span", { text: dateDot(v) });
+    if (k === "maturity") return h("span", { text: dateNoDay(v) });
     if (k === "startMonth") return h("span", { text: monthDot(v) });
     if (k === "payDay") return h("span", { text: `매달 ${v}일` });
     if (k === "rate") return h("span", { text: `${v}%` });
@@ -921,7 +939,7 @@ function kindScreen() {
       if (!kinds.length) return null;
       return h("section", { class: "group" },
         h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
-        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : k.id === "k-irp" ? { name: "IRP" } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
@@ -958,7 +976,7 @@ function formScreen() {
     const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
     let korEl = null;
     if (def.kind === "date") {
-      const fmt = key === "openDate" ? dateNoDay : dateDot; // 개설일은 요일 없이 (Tae 2026.12.21 월)
+      const fmt = dateNoDay; // 개설일·만기일 모두 요일 없이 (Tae 2026.12.21 월)
       const shown = h("span", { class: "shown", text: f[key] ? fmt(f[key]) : "" });
       const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
         shown.textContent = v ? fmt(v) : "";
@@ -967,7 +985,7 @@ function formScreen() {
           const mt = isaMaturity(v);
           f.maturity = mt || ""; f.maturityAuto = !!mt;
           const ms = app.querySelector('.date-btn[data-key="maturity"]')?.previousElementSibling;
-          if (ms) ms.textContent = mt ? dateDot(mt) : "";
+          if (ms) ms.textContent = mt ? dateNoDay(mt) : "";
         }
         onChange(v || "");
       }) });

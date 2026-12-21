@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
 .screen.tabbed { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
-.topbar { padding: 0 15px 0 10px; height: 35px; display: flex; justify-content: space-between; align-items: center; }
+.topbar { padding: 0 15px 0 10px; height: 30px; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .month-pick { position: relative; display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 600; line-height: 1.2; padding-right: 10px; }
 .month-pick .chev { display: flex; position: relative; top: 2.25px; } /* 공통 규칙 33: 15 글씨는 화살표 아래 끝 = 글자 바닥선 */
@@ -126,8 +126,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .empty { margin: 40px 25px 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 
 /* 자산 목록 */
-.page-bar { height: 35px; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+.page-bar { height: 30px; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
 .page-bar .pb-right { display: flex; align-items: center; }
+.page-bar .pb-right:has(.round-btn) { align-self: flex-start; } /* 눈 버튼(40)이 버튼 줄(30)보다 커도 위로 넘치지 않게: 상태 표시줄과 안 겹침 */
 .page-bar .pb-right .icon-btn { margin-right: -11px; }
 .page-head { padding: 0 25px; height: 35px; display: flex; align-items: center; }
 .back-link { height: 44px; display: flex; align-items: center; gap: 2px; font-size: 15px; line-height: 1.2; }
@@ -164,7 +165,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .frow .lb { font-size: 15px; line-height: 1.2; color: var(--gray); }
 .frow .field { flex: none; position: relative; }
 .frow .field input.txt { padding-right: 25.78px; }
-.frow .field .shown { font-size: 18px; font-weight: 600; line-height: 1.2; padding-right: 25.78px; pointer-events: none; }
+.frow .field .shown { font-size: 18px; font-weight: 600; line-height: 1.2; padding-right: 7.67px; pointer-events: none; } /* 날짜 끝 글자를 금액 칸 '원' 글자 오른쪽 끝에 맞춤 (Pretendard 600 18 실측, Tae 2026.12.21 월) */
 .frow .field .shown.ph { color: var(--light); }
 .frow .field input[type=date] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; font-size: 16px; }
 .frow .note { margin-top: 10px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
@@ -204,7 +205,7 @@ button.item { width: 100%; text-align: left; }
 .text-btn.danger { color: var(--burgundy); }
 
 /* 눈 버튼 (Weighly처럼 동그라미) */
-.round-btn { width: 45px; height: 45px; flex: none; border-radius: 50%; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+.round-btn { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
 .round-btn svg { width: 22px; height: 22px; }
 
 /* 입력 중에는 아래 고정 버튼 숨김 */
@@ -214,13 +215,18 @@ body.typing .save-wrap { display: none; }
 .date-btn { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cal { margin-top: 20px; }
 .cal-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
-.cal-titles { display: flex; gap: 15px; }
-.cal-nav.gone { visibility: hidden; }
+.cal-yrow { display: flex; }
+.cal-year { display: flex; align-items: center; gap: 5px; height: 30px; font-size: 15px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cal-year .chev { display: flex; position: relative; top: 2.25px; } /* 공통 규칙 33: 15 글씨는 화살표 아래 끝 = 글자 바닥선 (매달 입력 달 고르기와 같은 값) */
+.cal-year .chev.up svg, .cal-title .chev.up svg { transform: rotate(180deg); }
+.cal-head .icon-btn.gone { visibility: hidden; }
+.cal-head > .icon-btn:first-child { margin-left: -12px; }
+.cal-head > .icon-btn:last-child { margin-right: -12px; }
 .cal-title { display: flex; align-items: center; gap: 5px; font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .cal-title .chev { display: flex; position: relative; top: 2px; } /* 공통 규칙 33: 20 이상 제목은 화살표 가운데가 글자 가운데보다 2 아래 */
 .cal-title .chev.up svg { transform: rotate(180deg); }
 .cal-nav { display: flex; margin-right: -12px; }
-.cal-nav .icon-btn:disabled svg { stroke: var(--light); }
+.cal-nav .icon-btn:disabled svg, .cal-head .icon-btn:disabled svg { stroke: var(--light); }
 .cal-week { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 15px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); text-align: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 10px; }
 .cal-grid > * { height: 45px; }
@@ -264,6 +270,10 @@ body.typing .save-wrap { display: none; }
 .sheet .q { border-bottom: 0; padding-bottom: 0; margin-top: 25px; }
 .sheet textarea { margin-top: 15px; width: 100%; height: 120px; padding: 12px; border: 0; border-bottom: 1.5px solid var(--ink); background: var(--field); font: inherit; font-size: 16px; line-height: 1.5; color: var(--ink); resize: none; user-select: text; -webkit-user-select: text; }
 .sheet .big-btn { margin-top: 15px; }
+.sum-line { display: flex; justify-content: space-between; align-items: baseline; padding: 15px 0 0; font-size: 15px; line-height: 1.2; }
+.sum-line .lb { color: var(--gray); }
+.sum-line .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sum-line .v .u18 { color: var(--gray); }
 .bank-list { margin-top: 10px; }
 .bank-opt { display: flex; width: 100%; height: 50px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; text-align: left; }
 .bank-opt.on { font-weight: 600; }
