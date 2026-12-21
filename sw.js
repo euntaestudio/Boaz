@@ -1,5 +1,5 @@
-// 보아스 서비스 워커 (ver 0.16). 버전을 올리면 캐시 이름도 같이 올린다.
-const CACHE = "boaz-0.16";
+// 보아스 서비스 워커 (ver 0.17). 버전을 올리면 캐시 이름도 같이 올린다.
+const CACHE = "boaz-0.17";
 const FILES = ["./", "index.html", "manifest.webmanifest", "fonts/PretendardVariable.woff2", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "src/app.js", "src/calc.js", "src/backup.js", "src/store.js", "src/monthly.js", "src/format.js", "src/demo.js", "src/assetadd.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });

@@ -9,7 +9,7 @@ import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsse
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.16";
+const VERSION = "0.17";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
