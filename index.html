@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
 .screen.tabbed { padding-bottom: calc(49px + env(safe-area-inset-bottom)); } /* 탭 바: 아이폰 기본 탭 바와 같은 49 + 안전 영역 (Tae 2026.12.21 월) */
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
-.topbar { padding: 0 15px 0 10px; height: 30px; display: flex; justify-content: space-between; align-items: center; }
+.topbar { padding: 0 15px 0 10px; height: 40px; align-items: flex-start !important; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .month-pick { position: relative; display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 600; line-height: 1.2; padding-right: 10px; }
 .month-pick .chev { display: flex; position: relative; top: 2.25px; } /* 공통 규칙 33: 15 글씨는 화살표 아래 끝 = 글자 바닥선 */
@@ -92,9 +92,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .big-btn:disabled .arrow { color: var(--bg); }
 
 /* 하단 탭 */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 8px 8px env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
 .tabbar button { flex: 1; display: flex; justify-content: center; align-items: center; }
-.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 49px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
+.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 41px; justify-content: flex-start; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
 .tabbar .tab svg { stroke: var(--light); }
 .tabbar .on .tab { color: var(--ink); font-weight: 600; }
 .tabbar .tab svg { width: 24px; height: 24px; }
@@ -133,8 +133,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .empty { margin: 40px 25px 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 
 /* 자산 목록 */
-.page-bar { height: 30px; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+.page-bar { height: 40px; align-items: flex-start !important; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
 .page-bar .pb-right { display: flex; align-items: center; }
+.page-bar .pb-left, .page-bar .pb-right { height: 30px; } /* 버튼 줄 40 중 위 30에 버튼, 아래 10은 제목과 띄우는 여백 (Tae 2026.12.21 월) */
+.page-bar .back-link, .page-bar .head-text, .page-bar .icon-btn, .topbar .icon-btn, .topbar .head-text { height: 30px; }
 .page-bar .pb-right:has(.round-btn) { align-self: flex-start; } /* 눈 버튼(40)이 버튼 줄(30)보다 커도 위로 넘치지 않게: 상태 표시줄과 안 겹침 */
 .page-bar .pb-right .icon-btn { margin-right: -11px; }
 .page-head { padding: 0 25px; height: 35px; display: flex; align-items: center; }
@@ -164,7 +166,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .pick .txt { flex: 1; display: flex; flex-direction: column; gap: 5px; }
 .pick .n { font-size: 15px; line-height: 1.2; }
 .pick .d { font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
-.text-btn { height: 45px; display: flex; align-items: center; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--brass); }
+.text-btn { height: 45px; display: flex; align-items: center; font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--brass); }
 .group-head .opt { font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .frow { padding: 12.5px 0; border-bottom: 1px solid var(--line); }
 .frow.has-note { padding-bottom: 15px; }
@@ -200,6 +202,8 @@ button.item { width: 100%; text-align: left; }
 .info-btn { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; margin-left: -5px; }
 .detail-num { margin: 15px 25px 0; font-size: 45px; font-weight: 300; letter-spacing: -1.5px; line-height: 1.2; white-space: nowrap; }
 .detail-num.soft { color: var(--gray); }
+.amt-col { display: flex; flex-direction: column; align-items: flex-end; }
+.amt-col .sm.ex { margin-right: 9px; } /* 끝을 금액 '원' 글자 오른쪽 끝에 맞춤 */
 .ex-tag { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--gray); }
 .item.soft .nm, .item.soft .amt { color: var(--gray); }
 .gain-line { margin-top: 10px; }
@@ -251,6 +255,8 @@ body.typing .save-wrap { display: none; }
 .cal-mon:disabled { color: var(--light); }
 .cal-foot { display: flex; justify-content: space-between; margin-top: 15px; border-top: 1px solid var(--line); }
 
+.inc-row { margin: 40px 25px 0; padding: 12.5px 0; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
+.inc-row .lb { font-size: 15px; line-height: 1.2; color: var(--ink); }
 .edit-actions { margin: 25px 25px 0; display: flex; justify-content: space-between; }
 .closed-head { width: 100%; text-align: left; }
 .closed-head .group-count { flex: 1; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }

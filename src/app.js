@@ -9,7 +9,7 @@ import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsse
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.20";
+const VERSION = "0.21";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -859,10 +859,12 @@ function assetsScreen() {
         assets.length === 1 && assets[0].name === k.name ? null
           : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + (a.excluded === true ? 0 : value(a, now).value), 0)), unit("u12"))),
         assets.map((a) => {
-          const sub = [a.excluded === true ? "순자산 제외" : null, a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null].filter(Boolean).join(" · ") || null;
-          return h("button", { class: "item" + (a.excluded === true ? " soft" : ""), onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
+          const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null;
+          const ex = a.excluded === true;
+          // 순자산 제외는 금액 아래 (이름 아래는 만기·용도 자리, Tae 2026.12.21 월)
+          return h("button", { class: "item" + (ex ? " soft" : ""), onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
-            h("span", { class: "amt" }, won(value(a, now).value), unit("u15")));
+            h("div", { class: "amt-col" }, h("span", { class: "amt" }, won(value(a, now).value), unit("u15")), ex ? h("div", { class: "sm ex", text: "순자산 제외" }) : null));
         }),
       ]))),
     closedSection(now, no),
@@ -1073,10 +1075,11 @@ function formScreen() {
     h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
     h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
     section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
-    adding.editId ? h("div", { class: "frow inc-row" }, h("div", { class: "line" }, h("span", { class: "lb", text: "순자산에 넣기" }),
-      sw(f.included !== false, "순자산에 넣기", (e) => { f.included = f.included === false; e.currentTarget.setAttribute("aria-pressed", String(f.included)); refreshForm(); }))) : null,
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
+    // 순자산에 넣기: 추가 정보 아래, 정리·삭제 위 (Tae 2026.12.21 월)
+    adding.editId ? h("div", { class: "inc-row" }, h("span", { class: "lb", text: "순자산에 넣기" }),
+      sw(f.included !== false, "순자산에 넣기", (e) => { f.included = f.included === false; e.currentTarget.setAttribute("aria-pressed", String(f.included)); refreshForm(); })) : null,
     h("div", { style: "height:40px" }),
     adding.editId ? h("div", { class: "edit-actions" },
       state.assets.find((x) => x.id === adding.editId)?.closedMonth
