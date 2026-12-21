@@ -136,6 +136,7 @@ function validateAsset(asset, isDebt = false) {
         const x = e[c];
         const w = x !== null && typeof x === "object" ? refFxToWon(x.amt, x.rate, REF_FX_DECIMALS[c]) : null;
         if (w === null) throw new Error("fx not convertible at " + key + " " + c);
+        if (c === "KRW" && x.rate !== REF_KRW_RATE) throw new Error("KRW rate not 10000 at " + key); // ver 0.09
       }
       const won = refFxWon(e);
       if (won === null) throw new Error("fx sum not convertible at " + key);
@@ -558,9 +559,11 @@ export function refGain(asset, month) {
 }
 
 // ---- 8-7 foreign currency ----------------------------------------------------------
-// currency -> decimals (spec 8-7 table)
+// currency -> decimals (spec 8-7 table; KRW added ver 0.09)
+// ver 0.09: KRW's rate must be exactly 10,000 (1원); otherwise fxWon is null (data error).
+export const REF_KRW_RATE = 10000;
 export const REF_FX_DECIMALS = Object.freeze({
-  USD: 2, JPY: 0, EUR: 2, CNY: 2, GBP: 2, AUD: 2, CAD: 2, CHF: 2, HKD: 2, SGD: 2,
+  KRW: 0, USD: 2, JPY: 0, EUR: 2, CNY: 2, GBP: 2, AUD: 2, CAD: 2, CHF: 2, HKD: 2, SGD: 2,
 });
 // amt >= 0 and rate >= 1 must be safe integers (Number); dec a non-negative integer
 // (the formula is defined for any dec; the table only uses 0 and 2).
@@ -595,6 +598,7 @@ export function refFxWon(entry) {
     if (!isFxCode(c)) return null;
     const x = entry[c];
     if (x === null || typeof x !== "object") return null;
+    if (c === "KRW" && x.rate !== REF_KRW_RATE) return null; // ver 0.09
     const w = refFxToWon(x.amt, x.rate, REF_FX_DECIMALS[c]);
     if (w === null) return null;
     sum += BigInt(w);

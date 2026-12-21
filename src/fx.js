@@ -4,6 +4,7 @@
 // 원화 = 외화 금액 × 환율 ÷ (10^소수 자리 × 10,000), 원 단위로 반올림 (반 이상 올림). 음수는 없음.
 
 export const CURRENCIES = [
+  { code: "KRW", name: "원화", dec: 0 }, // 외화 통장 안의 원화. 환율 1원 고정 (명세 8-7, ver 0.09)
   { code: "USD", name: "미국 달러", dec: 2 },
   { code: "JPY", name: "일본 엔", dec: 0 },
   { code: "EUR", name: "유로", dec: 2 },
@@ -62,6 +63,7 @@ export function groupDecimal(text, dec) {
 // 환율 받아 오기 (Frankfurter, 유럽중앙은행 기준 환율, 키 없음). 하루 한 번만 받아 폰에 보관
 // 기록은 보내지 않고 통화 이름만 보냄. 실패하면 null (앱은 저번 값이나 직접 입력)
 export async function fetchRate(code, storage = globalThis.localStorage, today = new Date().toISOString().slice(0, 10)) {
+  if (code === "KRW") return { rate4: RATE_SCALE, date: today, day: today }; // 원화는 받을 것 없음
   const key = `boaz.fx.${code}`;
   try {
     const c = JSON.parse(storage.getItem(key) || "null");
@@ -93,6 +95,7 @@ export function fxWon(entry) {
   for (const c of codes) {
     const cur = currencyOf(c), f = entry[c];
     if (!cur || !f || typeof f !== "object" || Array.isArray(f)) return null;
+    if (c === "KRW" && f.rate !== RATE_SCALE) return null; // 원화는 환율 1원 고정
     const w = fxToWon(f.amt, f.rate, cur.dec);
     if (w === null) return null;
     sum += w;

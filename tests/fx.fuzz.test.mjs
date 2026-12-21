@@ -1,10 +1,10 @@
-// 무작위 대조 (명세 8-7, ver 0.08): fxToWon · fxWon · 데이터 검사의 외화 부분 · upgradeFx를 검산용 코드와 맞춰 본다.
+// 무작위 대조 (명세 8-7, ver 0.09: KRW 추가, KRW rate는 늘 10,000): fxToWon · fxWon · 데이터 검사의 외화 부분 · upgradeFx를 검산용 코드와 맞춰 본다.
 // 씨앗: FUZZ_SEED (기본 20261221).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fxToWon, fxWon, upgradeFx } from "../src/fx.js";
 import { validateData } from "../src/calc.js";
-import { refFxToWon, refFxWon, refUpgradeFx, refValidateData, REF_FX_DECIMALS } from "./reference.mjs";
+import { refFxToWon, refFxWon, refUpgradeFx, refValidateData, REF_FX_DECIMALS, REF_KRW_RATE } from "./reference.mjs";
 
 const SEED = process.env.FUZZ_SEED !== undefined ? Number(process.env.FUZZ_SEED) >>> 0 : 20261221;
 const N_CONV = 200000;
@@ -89,6 +89,7 @@ function halfEdge() {
   }
 }
 
+// fxToWon은 ver 0.09에서도 그대로다 (dec만 받음, 통화를 모름). KRW 환율 규칙은 fxWon·데이터 검사에서 본다.
 test(`fxToWon ${N_CONV}건 대조 (seed ${SEED})`, () => {
   let nulls = 0, halves = 0, valid = 0;
   for (let i = 0; i < N_CONV; i++) {
@@ -119,26 +120,34 @@ const CURS = Object.keys(REF_FX_DECIMALS);
 const clone = (x) => structuredClone(x);
 const show = (x) => JSON.stringify(x, (k, v) => (typeof v === "bigint" ? v + "n" : v === undefined ? "<undefined>" : Number.isNaN(v) ? "<NaN>" : v));
 
-// n distinct codes; withJpy forces JPY in
-function pickCodes(n, withJpy) {
+const OLD_CURS = CURS.filter((c) => c !== "KRW"); // ver 0.07 had no KRW
+const BAD_KRW_RATES = () => pick([1, 2, 9999, 10001, 100000, 14683500, int(1, 1e8), MAXS]);
+// n distinct codes; withJpy forces JPY in; withKrw (default: 35%) forces KRW in
+function pickCodes(n, withJpy, withKrw = rnd() < 0.35) {
   const pool = [...CURS];
   const out = [];
   if (withJpy) { out.push("JPY"); pool.splice(pool.indexOf("JPY"), 1); }
+  if (withKrw && out.length < n) { out.push("KRW"); pool.splice(pool.indexOf("KRW"), 1); }
+  else if (!withKrw) pool.splice(pool.indexOf("KRW"), 1);
   while (out.length < n) out.push(pool.splice(int(0, pool.length - 1), 1)[0]);
   // shuffle
   for (let i = out.length - 1; i > 0; i--) { const j = int(0, i); [out[i], out[j]] = [out[j], out[i]]; }
   return out;
 }
-function goodPart() {
+function goodPart(c) {
+  if (c === "KRW") { // ver 0.09: rate always 10,000
+    const amt = rnd() < 0.2 ? pick([0, 1, 9, 10, 999999999]) : int(0, 1e10);
+    return { amt, rate: REF_KRW_RATE };
+  }
   const r = rnd();
   if (r < 0.1) { const h = halfEdge(); return { amt: h.amt, rate: h.rate }; }
   const amt = r < 0.2 ? pick([0, 1, 100]) : int(0, 1e9);
   const rate = rnd() < 0.5 ? int(1, 3e7) : int(1, 1e5);
   return { amt, rate };
 }
-function goodEntry(n, withJpy) {
+function goodEntry(n, withJpy, withKrw) {
   const e = {};
-  for (const c of pickCodes(n, withJpy)) e[c] = goodPart();
+  for (const c of pickCodes(n, withJpy, withKrw)) e[c] = goodPart(c);
   return e;
 }
 function reorder(e) {
@@ -155,13 +164,23 @@ function genWonEntry() {
   const r = rnd();
   if (r < 0.04) { tags.add("nonObject"); return { e: pick([null, undefined, 5, "USD", true, [], [{ amt: 1, rate: 1 }], 0n]), tags }; }
   if (r < 0.07) { tags.add("empty"); return { e: {}, tags }; }
+  if (r < 0.1) { // KRW only, sometimes with a wrong rate
+    const amt = rnd() < 0.1 ? pick([0, 1, MAXS, MAXS - 1]) : int(0, 1e12);
+    if (rnd() < 0.1) { tags.add("krwOnlyBadAmt"); return { e: { KRW: { amt: pick([-1, 1.5, MAXS + 1, NaN, "1", null, 1n]), rate: REF_KRW_RATE } }, tags }; }
+    if (rnd() < 0.7) { tags.add("krwOnly"); return { e: { KRW: { amt, rate: REF_KRW_RATE } }, tags }; }
+    tags.add("krwOnlyBadRate"); return { e: { KRW: { amt, rate: BAD_KRW_RATES() } }, tags };
+  }
   const n = int(1, 4);
   const withJpy = rnd() < 0.35;
-  const e = goodEntry(n, withJpy);
+  const e = goodEntry(n, withJpy, rnd() < 0.5);
   if (n >= 2) tags.add("multi");
   if ("JPY" in e && n >= 2) tags.add("jpyMix");
+  if ("KRW" in e) tags.add(n >= 2 ? "krwMix" : "krw");
   const t = rnd();
-  if (t < 0.07) { e[pick(["KRW", "usd", "XXX", "", "toString", "constructor", "hasOwnProperty"])] = { amt: 1, rate: 1 }; tags.add("unknownCode"); }
+  if ("KRW" in e && t >= 0.24 && rnd() < 0.3) { // ver 0.09: KRW rate must be 10,000
+    e.KRW = { ...e.KRW, rate: BAD_KRW_RATES() };
+    tags.add("krwBadRate");
+  } else if (t < 0.07) { e[pick(["krw", "Krw", "usd", "XXX", "", "toString", "constructor", "hasOwnProperty"])] = { amt: 1, rate: 1 }; tags.add("unknownCode"); }
   else if (t < 0.14) {
     const c = pick(Object.keys(e));
     e[c] = pick([null, 3, "x", {}, { amt: 1 }, { rate: 1 }, { amt: -1, rate: 1 }, { amt: 1, rate: 0 }, { amt: 1.5, rate: 1 }, { amt: MAXS + 1, rate: 1 }, { amt: "1", rate: 1 }, { amt: MAXS, rate: MAXS }]);
@@ -171,7 +190,7 @@ function genWonEntry() {
       const den = REF_FX_DECIMALS[c] === 0 ? 1e4 : 1e6;
       // won ≈ 2^52 .. 2^53 / n
       const targetWon = Math.floor((MAXS / Math.max(1, Object.keys(e).length - 1)) * (0.6 + rnd() * 0.4));
-      const rate = int(1e4, 1e8);
+      const rate = c === "KRW" ? REF_KRW_RATE : int(1e4, 1e8);
       const amt = Math.min(MAXS, Math.floor((targetWon * den) / rate));
       e[c] = { amt, rate };
     }
@@ -198,6 +217,8 @@ test(`fxWon ${N_WON}건 대조 (seed ${SEED})`, () => {
       if (!Object.is(got2, want)) assert.fail(`order mismatch #${i}: fxWon(${show(e2)}) -> src ${String(got2)} ref ${String(want)}`);
       hits.reordered = (hits.reordered || 0) + 1;
     }
+    // ver 0.09: valid KRW part = amt 그대로
+    if (want !== null && tags.has("krwOnly")) { assert.equal(want, e.KRW.amt, `KRW won != amt #${i}`); hits.krwIdentity = (hits.krwIdentity || 0) + 1; }
     const k = want === null ? "null" : "valid";
     hits[k] = (hits[k] || 0) + 1;
     for (const t of tags) hits[k + "_" + t] = (hits[k + "_" + t] || 0) + 1;
@@ -207,7 +228,8 @@ test(`fxWon ${N_WON}건 대조 (seed ${SEED})`, () => {
     }
   }
   console.log("fxWon:", JSON.stringify(hits));
-  for (const k of ["valid", "null", "valid_multi", "valid_jpyMix", "null_nonObject", "null_empty", "null_unknownCode", "null_badPart", "sumOverflow", "valid_overflowTry", "reordered"]) {
+  for (const k of ["valid", "null", "valid_multi", "valid_jpyMix", "null_nonObject", "null_empty", "null_unknownCode", "null_badPart", "sumOverflow", "valid_overflowTry", "reordered",
+    "valid_krw", "valid_krwMix", "valid_krwOnly", "krwIdentity", "null_krwOnlyBadAmt", "null_krwOnlyBadRate", "null_krwBadRate"]) {
     assert.ok((hits[k] || 0) > 0, "branch not hit: " + k);
   }
 });
@@ -222,7 +244,9 @@ function genAsset() {
   const tags = new Set();
   const kind = rnd();
   if (kind < 0.04) return { a, tags }; // 원화 자산
-  a.currencies = pickCodes(int(1, 4), rnd() < 0.3);
+  if (kind < 0.16) { a.currencies = ["KRW"]; tags.add("krwOnlyAccount"); }
+  else a.currencies = pickCodes(int(1, 4), rnd() < 0.3);
+  if (a.currencies.includes("KRW")) tags.add("krwListed");
   if (kind < 0.1) { tags.add("currenciesOnly"); return { a, tags }; }
   a.fx = {};
   const nf = int(0, 4);
@@ -234,9 +258,10 @@ function genAsset() {
       const codes = a.currencies.filter(() => rnd() < 0.7);
       if (codes.length === 0) codes.push(a.currencies[0]);
       e = {};
-      for (const c of codes) e[c] = goodPart();
-    } else { e = goodEntry(int(1, 3), rnd() < 0.3); if (Object.keys(e).some((c) => !a.currencies.includes(c))) tags.add("notListed"); }
+      for (const c of codes) e[c] = goodPart(c);
+    } else { e = goodEntry(int(1, 3), rnd() < 0.3, rnd() < 0.3); if (Object.keys(e).some((c) => !a.currencies.includes(c))) tags.add("notListed"); }
     if (Object.keys(e).length >= 2) tags.add("multi");
+    if ("KRW" in e) tags.add(Object.keys(e).length >= 2 ? "krwMixFx" : "krwOnlyFx");
     a.fx[key] = e;
     const won = refFxWon(e);
     if (won !== null && won < 1e12) a.records[key] = won;
@@ -251,22 +276,32 @@ function genAsset() {
   else if (u < 0.12) { a.currencies = pick([null, "USD", 5, {}, { 0: "USD" }, true]); tags.add("currenciesNotArray"); }
   else if (u < 0.16) { a.currencies = []; tags.add("currenciesEmpty"); }
   else if (u < 0.22) { a.currencies.push(pick(a.currencies)); tags.add("currenciesDup"); }
-  else if (u < 0.28) { a.currencies.splice(int(0, a.currencies.length), 0, pick(["KRW", "usd", "XXX", "", null, 1, "toString"])); tags.add("currenciesUnknown"); }
+  else if (u < 0.28) { a.currencies.splice(int(0, a.currencies.length), 0, pick(["krw", "usd", "XXX", "", null, 1, "toString"])); tags.add("currenciesUnknown"); }
   else if (u < 0.32) { a.fx = pick([[], 5, "x", true, null]); tags.add("fxBadShape"); }
   else if (u < 0.37) { delete a.currencies; tags.add("fxNoCurrencies"); }
   else if (u < 0.42) { a.fx[pick(["2026-13", "1969-12", "2101-01", "x", "2026-1"])] = { USD: { amt: 1, rate: 1 } }; tags.add("fxBadMonth"); }
   else if (!key) { /* nothing to break */ }
   else if (u < 0.5) { a.fx[key] = pick([null, 3, "x", [], [{ USD: { amt: 1, rate: 1 } }]]); tags.add("fxMonthNotObject"); }
   else if (u < 0.55) { a.fx[key] = {}; tags.add("fxMonthEmpty"); }
-  else if (u < 0.62) { a.fx[key][pick(["KRW", "usd", "XXX", "toString"])] = { amt: 0, rate: 1 }; tags.add("fxUnknownCode"); }
+  else if (u < 0.62) { a.fx[key][pick(["krw", "usd", "XXX", "toString"])] = { amt: 0, rate: 1 }; tags.add("fxUnknownCode"); }
   else if (u < 0.7) { const c = pick(Object.keys(a.fx[key])); a.fx[key][c] = pick([{ amt: -1, rate: 1 }, { amt: 1, rate: 0 }, { amt: 1.5, rate: 1 }, { amt: 1 }, null, 3, { amt: MAXS, rate: MAXS }]); tags.add("fxBadPart"); }
   else if (u < 0.8) { if (Object.hasOwn(a.records, key)) { a.records[key] += pick([1, -1]); tags.add("mismatch"); } }
   else if (u < 0.85) { delete a.records[key]; tags.add("missingRecord"); }
-  else if (u < 0.92) { // move one part's numbers to JPY (dec 0) or from JPY to USD (dec 2); records kept
+  else if (u < 0.88) { // ver 0.09: KRW with a wrong rate; records recomputed as if rate were fine
+    const e = a.fx[key];
+    const amt = Object.hasOwn(e, "KRW") ? e.KRW.amt : int(0, 1e6);
+    const rate = BAD_KRW_RATES();
+    e.KRW = { amt, rate };
+    if (!a.currencies.includes("KRW")) a.currencies.push("KRW");
+    let won = 0; // what a buggy impl ignoring the KRW rule would store
+    for (const c of Object.keys(e)) { const w = refFxToWon(e[c].amt, e[c].rate, REF_FX_DECIMALS[c]); won = w === null || won === null ? null : won + w; }
+    if (won !== null && Number.isSafeInteger(won)) a.records[key] = won;
+    tags.add("krwBadRate");
+  } else if (u < 0.92) { // move one part's numbers to JPY (dec 0) or from JPY to USD (dec 2); records kept
     const e = a.fx[key];
     const c = pick(Object.keys(e));
     const to = c === "JPY" ? "USD" : "JPY";
-    if (!Object.hasOwn(e, to)) {
+    if (c !== "KRW" && !Object.hasOwn(e, to)) { // KRW->JPY keeps dec 0, so not a dec change
       const part = e[c]; delete e[c]; e[to] = part;
       if (!a.currencies.includes(to)) a.currencies.push(to);
       tags.add("wrongDec");
@@ -297,7 +332,8 @@ test(`외화 데이터 검사 ${N_DATA}건 대조 (seed ${SEED})`, () => {
   for (const k of ["ok", "invalid", "ok_multi", "ok_notListed", "ok_currenciesOnly", "ok_removedFromList",
     "rej_leftoverCurrency", "rej_currenciesNotArray", "rej_currenciesEmpty", "rej_currenciesDup", "rej_currenciesUnknown",
     "rej_fxBadShape", "rej_fxNoCurrencies", "rej_fxBadMonth", "rej_fxMonthNotObject", "rej_fxMonthEmpty", "rej_fxUnknownCode",
-    "rej_fxBadPart", "rej_mismatch", "rej_missingRecord", "rej_wrongDec"]) {
+    "rej_fxBadPart", "rej_mismatch", "rej_missingRecord", "rej_wrongDec",
+    "ok_krwListed", "ok_krwOnlyAccount", "ok_krwOnlyFx", "ok_krwMixFx", "rej_krwBadRate", "rej_krwOnlyAccount"]) {
     assert.ok((hits[k] || 0) > 0, "branch not hit: " + k);
   }
 });
@@ -317,7 +353,7 @@ function genOldState() {
       for (let k = int(0, 3); k > 0; k--) a.records[ms(start + int(0, 12))] = int(0, 1e9);
       tags.add("won");
     } else if (r < 0.75) { // ver 0.07 fx
-      const cur = rnd() < 0.3 ? "JPY" : pick(CURS);
+      const cur = rnd() < 0.3 ? "JPY" : pick(OLD_CURS);
       a.currency = cur;
       if (rnd() < 0.15) { tags.add("oldNoFx"); }
       else {
@@ -342,13 +378,14 @@ function genOldState() {
       for (let k = int(0, 3); k > 0; k--) {
         const key = ms(start + int(0, 12));
         const e = {};
-        for (const c of a.currencies) if (rnd() < 0.7 || Object.keys(e).length === 0) e[c] = goodPart();
+        for (const c of a.currencies) if (rnd() < 0.7 || Object.keys(e).length === 0) e[c] = goodPart(c);
         a.fx[key] = e;
         const won = refFxWon(e);
         if (won !== null && won < 1e12) a.records[key] = won;
         else delete a.fx[key];
       }
       tags.add("new");
+      if (a.currencies.includes("KRW")) tags.add("newKrw");
     }
     if (rnd() < 0.15) a.principal = { [ms(start)]: int(0, 1e9) };
     assets.push(a);
@@ -391,5 +428,5 @@ test(`upgradeFx ${N_UP}건 대조 (seed ${SEED})`, () => {
     }
   }
   console.log("upgradeFx:", JSON.stringify(hits));
-  for (const k of ["won", "old", "oldNoFx", "oldEmptyFx", "new", "noAssets", "validAfter", "oldRejected"]) assert.ok((hits[k] || 0) > 0, "branch not hit: " + k);
+  for (const k of ["won", "old", "oldNoFx", "oldEmptyFx", "new", "noAssets", "validAfter", "oldRejected", "newKrw"]) assert.ok((hits[k] || 0) > 0, "branch not hit: " + k);
 });

@@ -1,4 +1,4 @@
-# Boaz 계산 명세 (ver 0.08)
+# Boaz 계산 명세 (ver 0.09)
 
 이 문서가 계산의 기준이다. 본 코드(src/calc.js)와 검산용 코드(tests/reference.mjs)는 둘 다 이 문서만 보고 따로 짠다.
 금액은 모두 원 단위 정수다. 소수(부동소수점) 계산은 하지 않는다.
@@ -38,7 +38,7 @@ data = {
   - startMonth나 기록의 달이 1970-01 ~ 2100-12 밖 (엉뚱한 해의 기록 하나로 계산이 수천 달로 늘어나는 것을 막음)
   - closedMonth가 있는데 "YYYY-MM" 모양이 아니거나 범위 밖이거나, startMonth보다 늦지 않음 (closedMonth ≤ startMonth)
   - excluded가 있는데 true/false가 아님 (ver 0.06)
-  - currencies가 있는데 배열이 아니거나, 비었거나, 겹치거나, 8-7 표에 없는 통화가 있음. fx가 있는데 객체가 아니거나 currencies가 없음. fx의 달이 모양·범위 밖, 그 달 값이 객체가 아니거나 비었거나 표에 없는 통화가 있음, 통화별 fxToWon이 null, 그 달 records 금액이 fxWon(그 달)과 다름. currency(ver 0.07 모양)가 남아 있음 (ver 0.08)
+  - currencies가 있는데 배열이 아니거나, 비었거나, 겹치거나, 8-7 표에 없는 통화가 있음. fx가 있는데 객체가 아니거나 currencies가 없음. fx의 달이 모양·범위 밖, 그 달 값이 객체가 아니거나 비었거나 표에 없는 통화가 있음, 통화별 fxToWon이 null, KRW의 rate가 10,000이 아님 (ver 0.09), 그 달 records 금액이 fxWon(그 달)과 다름. currency(ver 0.07 모양)가 남아 있음 (ver 0.08)
   - principal이 있는데 객체가 아니거나, 달이 "YYYY-MM" 모양·범위 밖이거나, 금액이 안전한 정수가 아니거나 0보다 작거나 1조 이상 (ver 0.05)
 - closedMonth 이후(closedMonth 포함)의 기록은 지우지 않고 남겨 두되 계산에는 쓰지 않는다. 정리 취소(closedMonth를 없앰)하면 다시 쓴다.
 - 자산의 묶음(생활·노후·부채)은 그 자산의 종류(kindId)가 가진 group을 따른다. 종류나 묶음을 바꾸면 지난 달 기록까지 전부 새 묶음으로 계산된다 (Tae 2026.12.19 토).
@@ -165,12 +165,13 @@ data = {
 
 ## 8-7. 외화 통장 (ver 0.07, 여러 통화는 ver 0.08, Tae 2026.12.21 월)
 
-- 통화와 소수 자리: USD 2 · JPY 0 · EUR 2 · CNY 2 · GBP 2 · AUD 2 · CAD 2 · CHF 2 · HKD 2 · SGD 2
+- 통화와 소수 자리: KRW 0 · USD 2 · JPY 0 · EUR 2 · CNY 2 · GBP 2 · AUD 2 · CAD 2 · CHF 2 · HKD 2 · SGD 2
+- KRW (ver 0.09, Tae 2026.12.21 월): 외화 통장 안의 원화. 환율은 늘 1원 (rate = 10,000). KRW의 rate가 10,000이 아니면 fxWon은 null (데이터 오류). 그래서 KRW의 원화 = amt 그대로.
 - 외화 금액 amt: 그 통화의 가장 작은 단위 정수 (USD 1,200.50 → 120050). 0 이상.
 - 환율 rate: 외화 1단위가 몇 원인지 × 10,000 정수 (1,468.35원 → 14683500). 1 이상.
 - fxToWon(amt, rate, dec) = amt × rate ÷ (10^dec × 10,000)을 원 단위로 반올림 (나머지 × 2 ≥ 나누는 수이면 올림). 결과가 안전한 정수가 아니면 null. 정수(BigInt)로만 계산한다. dec는 0~3 정수만 받고, 그 밖이면 null. amt·rate가 안전한 정수가 아니거나 범위 밖이어도 null.
 - 외화 통장 하나에 여러 통화를 둘 수 있다 (ver 0.08). fx[m] = { 통화: { amt, rate }, ... } (통화 1개 이상).
-- fxWon(fx[m]) = 통화마다 fxToWon(amt, rate, 그 통화 dec)을 먼저 원 단위로 반올림한 뒤 더한 값. 하나라도 null이거나 합이 안전한 정수가 아니면 null. 통화 순서는 결과에 영향 없음.
+- fxWon(fx[m]) = 통화마다 fxToWon(amt, rate, 그 통화 dec)을 먼저 원 단위로 반올림한 뒤 더한 값. 하나라도 null이거나 (KRW rate가 10,000이 아닌 경우 포함) 합이 안전한 정수가 아니면 null. 통화 순서는 결과에 영향 없음.
 - 외화 통장의 그 달 금액은 records에 원화로 저장한다 (records[m] = fxWon(fx[m])). 그래서 2~8-6의 모든 계산은 원화 records만 쓰고 바뀌지 않는다.
 - fx가 없는 달의 records(앞 달 채우기 등)는 원화 그대로다.
 - currencies는 입력 칸에 보일 통화 목록일 뿐이다. fx[m]의 통화가 currencies에 없어도 된다 (통화를 목록에서 뺀 뒤에도 지난 달 기록은 그대로).

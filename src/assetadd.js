@@ -19,7 +19,7 @@ const MONTHLY_FILL = new Set(["savings", "insurance"]);
 
 export const KIND_DESC = {
   bank: "입출금이 자유로운 통장이에요.",
-  fx: "달러·엔화처럼 외화로 넣어 두는 통장이에요.",
+  fx: "원화와 달러·엔화 같은 외화를 함께 넣어 두는 통장이에요.",
   deposit: "한 번에 맡기고 만기에 받는 정기예금이에요.",
   savings: "매달 납입하는 적금과 청약통장이에요.",
   cash: "지갑이나 집에 둔 현금이에요.",

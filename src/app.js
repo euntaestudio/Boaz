@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.28";
+const VERSION = "0.29";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -1142,7 +1142,7 @@ function fxLine(a, m) {
   const f = a.fx[ms.at(-1)];
   const order = [...a.currencies.filter((c) => f[c]), ...Object.keys(f).filter((c) => !a.currencies.includes(c))];
   return h("div", { class: "fx-lines" }, order.map((c) => [c, f[c]]).map(([c, v]) =>
-    h("div", { class: "home-change" }, h("span", { class: "lb", text: `${amtText(v.amt, c)} ${c} · 환율 ${rateText(v.rate)}원` }))));
+    h("div", { class: "home-change" }, h("span", { class: "lb", text: c === "KRW" ? `원화 ${amtText(v.amt, c)}원` : `${amtText(v.amt, c)} ${c} · 환율 ${rateText(v.rate)}원` }))));
 }
 function detailScreen() {
   const a = state.assets.find((x) => x.id === detail.id);
@@ -1294,7 +1294,7 @@ function fxBlock(rows, opt) {
   const upd = () => {
     for (const row of rows) if (row.els) {
       const w = rowWon(row);
-      row.els.won.textContent = opt.amounts && w !== null ? `원화 ${won(w)}원` : "";
+      row.els.won.textContent = opt.amounts && w !== null && row.currency !== "KRW" ? `원화 ${won(w)}원` : "";
       row.els.note.textContent = row.note || "";
       row.els.note.classList.toggle("hidden", !row.note);
     }
@@ -1342,6 +1342,7 @@ function fxBlock(rows, opt) {
   };
   const paint = () => {
     const kids = [];
+    for (const row of rows) if (row.currency === "KRW") { row.rate = "1"; row.rateAuto = false; row.note = ""; } // 원화는 환율 1원 고정 (명세 8-7)
     rows.forEach((row, i) => {
       const used = new Set(rows.filter((x) => x !== row).map((x) => x.currency));
       const group = h("div", { class: "fx-row" });
@@ -1356,11 +1357,14 @@ function fxBlock(rows, opt) {
         group.append(h("div", { class: "frow" }, labelEl ? h("div", { class: "line" }, labelEl, h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel)) : line(lb, h("div", { class: "field sel-field" }, h("span", { class: "shown", text: `${row.currency} · ${currencyOf(row.currency)?.name || ""}` }), sel))));
       }
       if (opt.amounts) {
-        const a = input(row, "amt", opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, row.currency);
+        const krw = row.currency === "KRW";
+        const amtLb = opt.editCurrencies ? (krw ? opt.amtLabel.replace("외화", "원화") : opt.amtLabel) : krw ? "원화 금액" : `${row.currency} 금액`;
+        const a = input(row, "amt", amtLb, krw ? "원" : row.currency);
         const r = input(row, "rate", opt.editCurrencies ? "환율" : `${row.currency} 환율`, "원");
         row.els = { rate: r.el, won: h("div", { class: "kor" }), note: h("div", { class: "note" }) };
-        group.append(h("div", { class: "frow" }, line(opt.editCurrencies ? opt.amtLabel : `${row.currency} 금액`, a.field)),
-          h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note));
+        // 원화는 환율 칸 없이 금액만 (원화 = 적은 금액)
+        group.append(...[h("div", { class: "frow" }, line(amtLb, a.field), krw ? row.els.note : null),
+          krw ? null : h("div", { class: "frow" }, line(opt.editCurrencies ? "환율" : `${row.currency} 환율`, r.field), row.els.won, row.els.note)].filter(Boolean));
       }
       if (opt.editCurrencies && rows.length > 1) {
         group.append(h("div", { class: "fx-acts" },

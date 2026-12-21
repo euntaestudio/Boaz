@@ -117,3 +117,18 @@ test("ver 0.25 모양 옮기기: 읽기·백업 불러오기", async () => {
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.state.assets[0].currencies, ["USD"]);
 });
+
+test("원화(KRW)도 외화 통장에: 환율 1원 고정, 원화 = 적은 금액", async () => {
+  const { fxWon } = await import("../src/fx.js");
+  const s = emptyState();
+  const n = addAsset(s, { name: "외화+원화", fxRows: [{ currency: "KRW", amt: "500,000", rate: "1" }, { currency: "USD", amt: "100", rate: "1,468.35" }] }, "2026-12", fxKind(s), null, "f" + (++seq));
+  const a = n.assets.at(-1);
+  assert.deepEqual(a.fx["2026-12"].KRW, { amt: 500000, rate: 10000 });
+  assert.equal(a.records["2026-12"], 500000 + 146835);
+  validateData(n);
+  assert.equal(fxWon({ KRW: { amt: 123, rate: 10000 } }), 123);
+  assert.equal(fxWon({ KRW: { amt: 123, rate: 10001 } }), null); // 원화 환율이 1원이 아니면 깨진 데이터
+  assert.throws(() => validateData({ ...n, assets: [{ ...a, fx: { "2026-12": { KRW: { amt: 500000, rate: 20000 } } }, records: { "2026-12": 1000000 } }] }));
+  // 원화 칸에 소수는 안 됨 (소수 자리 0)
+  assert.ok(checkForm({ name: "x", fxRows: [{ currency: "KRW", amt: "1.5", rate: "1" }] }, "2026-12", fxKind(s)).fxRows);
+});
