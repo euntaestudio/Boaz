@@ -908,7 +908,7 @@ async function openMonthEdit(a, m) {
     h("div", { class: "meta", text: `${a.name} · ${monthDot(m)}` }),
     h("div", { class: "q", text: `${monthName(m)} 금액 고치기` }),
     amt.el, prow ? prow.el : null, err,
-    h("button", { class: "big-btn", onclick: () => {
+    h("button", { class: "big-btn", onclick: async () => {
       const text = amt.input.value.trim();
       const n = text === "" ? null : parseAmountText(text.replace(/^[-−]/, ""));
       if (text !== "" && n === null) return fail("숫자만 넣을 수 있어요.");
@@ -922,6 +922,13 @@ async function openMonthEdit(a, m) {
           const val = /^[-−]/.test(text) ? -n : n;
           const bad = checkAmount(val, a.allowNegative === true, kind.group === "debt");
           if (bad) return fail(bad === "tooLarge" ? "1조 원보다 작은 금액만 넣을 수 있어요." : "0원 아래로는 매달 입력에서 기록해 주세요.");
+          // 매달 입력과 같은 0 확인 (0을 하나 더/덜 넣은 것 같을 때)
+          const plan = planSave(state, m, { [a.id]: { mode: "total", sign: "+", text: groupDigits(String(val)) } });
+          const z = plan.issues.find((i) => i.kind === "zeroMore" || i.kind === "zeroLess");
+          if (z) {
+            const go = await ask(a.name, z.kind === "zeroMore" ? "0을 하나 더 넣지 않았는지 확인해 주세요." : "0을 빠뜨리지 않았는지 확인해 주세요.", [{ label: "수정", value: false }, { label: "저장", value: true, primary: true }]);
+            if (!go) return;
+          }
           next = applyChanges(next, m, [{ assetId: a.id, value: val }]);
         }
         if (pn !== null) next = applyPrincipal(next, m, [{ assetId: a.id, value: pn }]);
