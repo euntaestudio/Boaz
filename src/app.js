@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.29";
+const VERSION = "0.30";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -888,16 +888,21 @@ function visibleGroups() { return state.settings?.showDebt ? ["life", "retire", 
 function goalTitle(g) {
   if (g.title) return g.title;
   if (g.kind === "net") return "순자산 목표";
-  return g.start.endsWith("-01") ? `${g.start.slice(0, 4)}년 저축 목표` : `${monthDot(g.start)}부터 저축 목표`;
+  if (!g.end) return g.start.endsWith("-01") ? `${g.start.slice(0, 4)}년 저축 목표` : `${monthDot(g.start)}부터 저축 목표`;
+  if (g.start.endsWith("-01") && g.end === `${g.start.slice(0, 4)}-12`) return `${g.start.slice(0, 4)}년 저축 목표`;
+  return `${monthDot(g.start)}~${monthDot(g.end)} 저축 목표`;
 }
 function goalBlock(now) {
   const g = (state.goals || [])[0];
   if (!g) return h("button", { class: "goal-empty text-btn", text: "+ 저축 목표 정하기", onclick: () => openGoalSheet() });
-  const p = goalProgress(state, now, g.target, g.kind, g.start);
+  const p = goalProgress(state, now, g.target, g.kind, g.start, g.end);
+  // 기간 목표의 남은 달 (끝 달까지, 이번 달은 빼고 셈)
+  const left = g.kind === "period" && g.end ? monthIndex(g.end) - monthIndex(now) : null;
+  const when = left === null || now < g.start ? "" : left < 0 ? " · 끝났어요" : left === 0 ? " · 이번 달까지" : ` · ${left}개월 남음`;
   const pct = p === null ? null : Math.max(0, Math.min(100, p.tenths / 10));
   return h("button", { class: "goal", "aria-label": `${goalTitle(g)} 고치기`, onclick: () => openGoalSheet(g) },
     h("div", { class: "goal-top" },
-      h("div", {}, h("div", { class: "goal-lb", text: goalTitle(g) }),
+      h("div", {}, h("div", { class: "goal-lb", text: goalTitle(g) + when }),
         h("div", { class: "goal-pct", text: p === null ? "-" : hideAmounts ? "•••" : `${(p.tenths / 10).toFixed(1)}%` })),
       h("div", { class: "goal-amt" },
         p === null ? h("span", { text: g.kind !== "period" ? "기록이 쌓이면 보여요" : now < g.start ? "기간이 시작되면 보여요" : `${monthDot(prevMonth(g.start))} 기록이 있어야 계산돼요` }) : h("span", {}, wonNode(p.value), "원"),
@@ -906,11 +911,11 @@ function goalBlock(now) {
 }
 function openGoalSheet(g) {
   const now = thisMonth();
-  const f = { kind: g?.kind || "net", target: g ? groupDigits(String(g.target)) : "", start: g?.start || `${now.slice(0, 4)}-01`, title: g?.title || "" };
+  const f = { kind: g?.kind || "net", target: g ? groupDigits(String(g.target)) : "", start: g?.start || `${now.slice(0, 4)}-01`, end: g?.end || `${(g?.start || now).slice(0, 4)}-12`, title: g?.title || "" };
   const err = h("p", { class: "err hidden" });
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
   const body = h("div", {});
-  const help = { net: "지금 순자산이 목표 금액에 얼마나 가까운지 보여요.", period: "시작 달부터 늘어난 순자산을 모은 금액으로 세요. 주식이 오른 만큼도 들어가요." };
+  const help = { net: "지금 순자산이 목표 금액에 얼마나 가까운지 보여요.", period: "기간 동안 늘어난 순자산을 모은 금액으로 세요. 주식이 오른 만큼도 들어가요. 기간이 끝나면 끝 달 결과로 멈춰요." };
   const months = []; const base = monthIndex(now);
   for (let i = base + 12; i >= base - 36; i--) months.push(monthString(i));
   const paint = () => {
@@ -919,15 +924,21 @@ function openGoalSheet(g) {
         onclick: () => { f.kind = k; paint(); } })));
     const amt = amountRow("목표 금액", f.target);
     amt.input.addEventListener("input", () => { f.target = amt.input.value; err.classList.add("hidden"); });
-    const startRow = f.kind !== "period" ? null : (() => {
-      const sel = h("select", { "aria-label": "시작 달", onchange: (e) => { f.start = e.target.value; shown.textContent = monthDot(f.start); } },
-        months.map((m) => h("option", { value: m, text: monthDot(m), ...(m === f.start ? { selected: true } : {}) })));
-      const shown = h("span", { class: "shown", text: monthDot(f.start) });
-      return h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "시작 달" }), h("div", { class: "field sel-field" }, shown, sel)));
-    })();
-    const title = h("input", { type: "text", autocomplete: "off", maxlength: 30, class: "txt", "aria-label": "목표 이름", placeholder: goalTitle({ ...f, title: "" }), value: f.title, oninput: (e) => { f.title = e.target.value; } });
+    // 기간: 시작 달 ~ 끝 달 (명세 8 ②, ver 0.10). 끝 달 기본은 시작 달이 있는 해의 12월
+    const monthSel = (label, key, list) => {
+      const shown = h("span", { class: "shown", text: monthDot(f[key]) });
+      const sel = h("select", { "aria-label": label, onchange: (e) => {
+        f[key] = e.target.value;
+        if (key === "start" && f.end < f.start) f.end = `${f.start.slice(0, 4)}-12`;
+        paint();
+      } }, list.map((m) => h("option", { value: m, text: monthDot(m), ...(m === f[key] ? { selected: true } : {}) })));
+      return h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: label }), h("div", { class: "field sel-field" }, shown, sel)));
+    };
+    const ends = []; for (let i = monthIndex(f.start); i <= monthIndex(f.start) + 120; i++) ends.push(monthString(i));
+    const startRow = f.kind !== "period" ? null : [monthSel("시작 달", "start", months), monthSel("끝 달", "end", ends)];
+    const title = h("input", { type: "text", autocomplete: "off", maxlength: 30, class: "txt", "aria-label": "목표 이름", placeholder: "비워 두면 자동", value: f.title, oninput: (e) => { f.title = e.target.value; } });
     body.replaceChildren(...[kindBtns, h("p", { class: "goal-help", text: help[f.kind] }), amt.el, startRow,
-      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "이름" }), h("div", { class: "field" }, title)))].filter(Boolean));
+      h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "이름" }), h("div", { class: "field" }, title)))].flat().filter(Boolean));
   };
   paint();
   sheetDone((done) => [
@@ -937,7 +948,7 @@ function openGoalSheet(g) {
       const n = parseAmountText(f.target);
       if (n === null || n < 1) return fail("목표 금액을 넣어 주세요.");
       if (checkAmount(n, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
-      const goal = { kind: f.kind, target: n, ...(f.kind === "period" ? { start: f.start } : {}), ...(f.title.trim() ? { title: f.title.trim() } : {}) };
+      const goal = { kind: f.kind, target: n, ...(f.kind === "period" ? { start: f.start, end: f.end } : {}), ...(f.title.trim() ? { title: f.title.trim() } : {}) };
       try { commitState({ ...state, goals: [goal] }, g ? "저축 목표를 수정했어요." : "저축 목표를 정했어요."); done(true); }
       catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
@@ -1327,13 +1338,25 @@ function fxBlock(rows, opt) {
       const groups = [...box.querySelectorAll(":scope > .fx-row")];
       const mids = groups.map((g) => { const r = g.getBoundingClientRect(); return r.top + r.height / 2; });
       const y0 = e.clientY;
+      const H = group.getBoundingClientRect().height;
       group.classList.add("dragging");
-      const move = (ev) => { group.style.transform = `translateY(${ev.clientY - y0}px)`; };
+      box.classList.add("sorting");
+      // 끄는 동안 놓일 자리를 미리 보여 줌: 지나간 통화들이 빈자리 쪽으로 밀려남 (Tae 2026.12.21 월)
+      const target = (dy) => mids.filter((m, j) => j !== i && m < mids[i] + dy).length;
+      const move = (ev) => {
+        const dy = ev.clientY - y0, to = target(dy);
+        group.style.transform = `translateY(${dy}px)`;
+        groups.forEach((g, j) => {
+          if (j === i) return;
+          const shift = i < to && j > i && j <= to ? -H : to < i && j >= to && j < i ? H : 0;
+          g.style.transform = shift ? `translateY(${shift}px)` : "";
+        });
+      };
       const up = (ev) => {
         hd.removeEventListener("pointermove", move); hd.removeEventListener("pointerup", up); hd.removeEventListener("pointercancel", up);
-        const mid = mids[i] + (ev.clientY - y0);
-        let to = mids.filter((m, j) => j !== i && m < mid).length;
-        group.style.transform = ""; group.classList.remove("dragging");
+        const to = target(ev.clientY - y0);
+        groups.forEach((g) => { g.style.transform = ""; });
+        group.classList.remove("dragging"); box.classList.remove("sorting");
         if (to !== i) { const [x] = rows.splice(i, 1); rows.splice(to, 0, x); paint(); opt.onChange(); }
       };
       hd.addEventListener("pointermove", move); hd.addEventListener("pointerup", up); hd.addEventListener("pointercancel", up);

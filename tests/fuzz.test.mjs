@@ -63,6 +63,7 @@ function genData() {
 
 test(`무작위 대조 ${N}건`, () => {
   let checks = 0;
+  const endSeen = { endClipped: 0, endClippedNonNull: 0, endBeforeStart: 0, endBeforeStartZeroTarget: 0, endUndefined: 0, endAfterM: 0, endEqualM: 0, endEqualStart: 0 };
   const seen = { closedHidden: 0, closedDrop: 0, carried: 0, changePct: 0, changeNoPct: 0, negNet: 0, goalPeriod: 0, repaid: 0, debtHidden: 0, nowFirstMonth: 0, cap999: 0, excludedEffect: 0 };
   for (let i = 0; i < N; i++) {
     const data = genData();
@@ -113,6 +114,43 @@ test(`무작위 대조 ${N}건`, () => {
     assert.equal(C.goalTenths(data, m, target, "net"), R.refGoalTenths(data, m, target, "net"), `goal net ${ctx}`);
     if (C.goalTenths(data, m, target, "period", ps) !== null) seen.goalPeriod++;
     assert.equal(C.goalTenths(data, m, target, "period", ps), R.refGoalTenths(data, m, target, "period", ps), `goal period ${ps} ${ctx}`);
+    // ver 0.10: 기간 목표 끝 달 e. goalTenths · goalProgress 둘 다 검산용과 대조
+    {
+      const mi = Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1, si = int(M0 + 1, M1);
+      const s2 = ym(si);
+      const opt = int(0, 5);
+      const ei = opt === 0 ? null : opt === 1 ? si : opt === 2 ? int(si, Math.max(si, mi - 1)) : opt === 3 ? int(Math.max(si, mi), M1 + 3)
+        : opt === 4 ? pick([2100 * 12 + 11, int(M1 + 4, 2100 * 12 + 11)]) : int(si - 30, si - 1);
+      const e = ei === null ? (rnd() < 0.8 ? undefined : null) : ym(ei);
+      const t2 = pick([target, target, amount(false), 1, 1_000_000_000]);
+      const gctx = `goal period s=${s2} e=${e} target=${t2} ${ctx}`;
+      if (ei !== null && ei < si) {
+        if (!(t2 > 0)) { endSeen.endBeforeStartZeroTarget++; } // 목표 0 이하 + e<s 의 앞뒤 순서는 명세에 없음 (대조 안 함)
+        else {
+          assert.throws(() => C.goalTenths(data, m, t2, "period", s2, e), `throw tenths ${gctx}`);
+          assert.throws(() => C.goalProgress(data, m, t2, "period", s2, e), `throw progress ${gctx}`);
+          assert.throws(() => R.refGoalTenths(data, m, t2, "period", s2, e), `ref throw ${gctx}`);
+          endSeen.endBeforeStart++;
+        }
+      } else {
+        const gt = C.goalTenths(data, m, t2, "period", s2, e);
+        assert.equal(gt, R.refGoalTenths(data, m, t2, "period", s2, e), `goalTenths ${gctx}`);
+        const gp = C.goalProgress(data, m, t2, "period", s2, e);
+        assert.deepEqual(gp, R.refGoalProgress(data, m, t2, "period", s2, e), `goalProgress ${gctx}`);
+        assert.equal(gp === null ? null : gp.tenths, gt, `progress.tenths ${gctx}`);
+        if (ei === null) endSeen.endUndefined++;
+        else if (mi > ei) {
+          endSeen.endClipped++;
+          if (gt !== null) endSeen.endClippedNonNull++;
+          assert.deepEqual(gp, C.goalProgress(data, e, t2, "period", s2, e), `m>e는 ym=e와 같아야 ${gctx}`);
+        } else if (ei > mi) endSeen.endAfterM++;
+        else endSeen.endEqualM++;
+        if (ei !== null && ei === si) endSeen.endEqualStart++;
+      }
+      // ① 순자산 목표도 goalProgress 대조 (끝 달은 쓰지 않음)
+      assert.deepEqual(C.goalProgress(data, m, target, "net"), R.refGoalProgress(data, m, target, "net"), `goalProgress net ${ctx}`);
+      checks += 3;
+    }
 
     const v = pick([amount(true), amount(false) + 0.5, LIMIT, -LIMIT, -(LIMIT - 1), "3", NaN, null, Infinity, -Infinity, -0, int(-LIMIT + 1, LIMIT - 1)]);
     const an = rnd() < 0.5, isDebt = rnd() < 0.3;
@@ -127,6 +165,8 @@ test(`무작위 대조 ${N}건`, () => {
   }
   console.log(`대조 ${N}건 · 비교 ${checks}번 · 다른 값 0`);
   console.log(`겪어 본 경우: ${JSON.stringify(seen)}`);
+  console.log(`끝 달(ver 0.10): ${JSON.stringify(endSeen)}`);
+  for (const k of ["endClipped", "endClippedNonNull", "endBeforeStart", "endUndefined", "endAfterM", "endEqualStart"]) assert.ok(endSeen[k] > 0, `끝 달 경우 '${k}'가 안 나옴`);
   assert.ok(seen.excludedEffect > 0, "뺀 자산(excluded: true)이 결과를 바꾼 경우가 없음");
   if (N >= 100000) for (const [k, v] of Object.entries(seen)) assert.ok(v >= 1000, `무작위 입력이 '${k}' 경우를 충분히 만들지 못함: ${v}`);
 });

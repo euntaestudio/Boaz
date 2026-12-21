@@ -297,14 +297,21 @@ function capBelowTarget(numerator, target, r) {
 }
 
 // 달성률과 그때 쓴 분자 (① 순자산, ② 모은 금액)를 같이 돌려줌. 화면의 '9,360,000원 / 12,000,000원'용
-export function goalTenths(data, ym, target, kind, periodStartMonth) {
-  const p = goalProgress(data, ym, target, kind, periodStartMonth);
+export function goalTenths(data, ym, target, kind, periodStartMonth, periodEndMonth) {
+  const p = goalProgress(data, ym, target, kind, periodStartMonth, periodEndMonth);
   return p === null ? null : p.tenths;
 }
-export function goalProgress(data, ym, target, kind, periodStartMonth) {
+export function goalProgress(data, ym, target, kind, periodStartMonth, periodEndMonth) {
   validateData(data);
   if (!(target > 0)) return null;
   assertSafe(target, "target");
+  // 기간 목표의 끝 달 (명세 8 ②, ver 0.10): 끝 달이 지나면 끝 달 결과로 멈춤
+  if (kind === "period" && periodEndMonth !== undefined && periodEndMonth !== null) {
+    const e = monthIndex(periodEndMonth);
+    if (e < monthIndex(periodStartMonth)) throw new Error("끝 달이 시작 달보다 앞");
+    if (monthIndex(ym) < monthIndex(periodStartMonth)) return null; // 기간 시작 전
+    if (monthIndex(ym) > e) ym = periodEndMonth;
+  }
   const now = totals(data, ym);
   if (!now.hasData) return null;
   if (kind === "net") return { value: now.net, tenths: capBelowTarget(now.net, target, roundTenths(now.net, target)) };

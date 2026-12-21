@@ -42,6 +42,7 @@ export function validateState(state) {
     if (g.kind !== "net" && g.kind !== "period") throw new Error("목표 종류가 틀림");
     if (!Number.isSafeInteger(g.target) || g.target < 1 || g.target >= 1_000_000_000_000) throw new Error("목표 금액이 틀림");
     if (g.kind === "period" && (typeof g.start !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(g.start) || g.start < "1970-01" || g.start > "2100-12")) throw new Error("목표 시작 달이 틀림");
+    if (g.end !== undefined && (g.kind !== "period" || typeof g.end !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(g.end) || g.end > "2100-12" || g.end < g.start)) throw new Error("목표 끝 달이 틀림");
     if (g.title !== undefined && (typeof g.title !== "string" || g.title.length > 30)) throw new Error("목표 이름이 틀림");
   }
 }

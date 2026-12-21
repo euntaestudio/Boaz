@@ -373,22 +373,34 @@ export function refRepaidTenths(initialLoan, remaining) {
 }
 
 // ---- goal -------------------------------------------------------------------
-export function refGoalTenths(data, month, target, kind, periodStartMonth) {
+// ver 0.10: 기간 목표(②)에 끝 달 e (periodEndMonth, 없으면 undefined/null). e < s면 데이터 오류.
+// m > e면 m 대신 e로 계산 (끝 달 결과로 멈춤). net 기록 없음 검사도 바꾼 달로 본다.
+function goalCore(data, month, target, kind, periodStartMonth, periodEndMonth) {
   refValidateData(data);
+  const hasEnd = periodEndMonth !== undefined && periodEndMonth !== null;
+  if (kind === "period" && hasEnd) {
+    if (!isMonthString(periodEndMonth)) throw new Error("bad period end month: " + periodEndMonth);
+    if (monthIndex(periodEndMonth) < monthIndex(periodStartMonth)) throw new Error("period end before start");
+  }
   const T = big(target);
   if (T <= ZERO) return null;
-  const now = totalsBig(data, month).net;
-  if (now === null) return null;
   const capped = (num) => {
     let r = roundTenthsBig(num, T);
     if (num < T && r >= 1000n) r = 999n;
-    return Number(r);
+    return { value: Number(num), tenths: Number(r) };
   };
-  if (kind === "net") return capped(now);
+  if (kind === "net") {
+    const now = totalsBig(data, month).net;
+    if (now === null) return null;
+    return capped(now);
+  }
   if (kind === "period") {
-    const mi = monthIndex(month);
+    let m = month;
+    if (hasEnd && monthIndex(m) > monthIndex(periodEndMonth)) m = periodEndMonth;
+    const mi = monthIndex(m);
     const si = monthIndex(periodStartMonth);
     if (mi < si) return null;
+    if (totalsBig(data, m).net === null) return null;
     const sp = prevMonth(periodStartMonth);
     const baseNet = totalsBig(data, sp).net;
     if (baseNet === null) return null;
@@ -396,7 +408,7 @@ export function refGoalTenths(data, month, target, kind, periodStartMonth) {
     for (const a of counted(data)) {
       const sg = signOf(data, a);
       if (sg === ZERO) continue;
-      const cur = valueBig(a, month);
+      const cur = valueBig(a, m);
       const before = valueBig(a, sp);
       const amt = cur === null ? ZERO : cur.value;
       let base = ZERO;
@@ -413,6 +425,13 @@ export function refGoalTenths(data, month, target, kind, periodStartMonth) {
     return capped(saved);
   }
   throw new Error("unknown goal kind: " + kind);
+}
+export function refGoalProgress(data, month, target, kind, periodStartMonth, periodEndMonth) {
+  return goalCore(data, month, target, kind, periodStartMonth, periodEndMonth);
+}
+export function refGoalTenths(data, month, target, kind, periodStartMonth, periodEndMonth) {
+  const r = goalCore(data, month, target, kind, periodStartMonth, periodEndMonth);
+  return r === null ? null : r.tenths;
 }
 
 // ---- 8-1 appStartMonth ---------------------------------------------------------

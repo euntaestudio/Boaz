@@ -284,3 +284,19 @@ test("저축 목표 데이터 검사", async () => {
     { kind: "period", target: 1 }, { kind: "period", target: 1, start: "2026-13" }, { kind: "net", target: 1, title: 3 }, null])
     assert.throws(() => validateState({ ...d, goals: [g] }), JSON.stringify(g));
 });
+
+test("기간 목표 끝 달 (명세 8 ②, ver 0.10): 끝 달이 지나면 끝 달 결과로 멈춤", async () => {
+  const { goalProgress } = await import("../src/calc.js");
+  const d = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 10000000, "2027-03": 13000000, "2027-08": 20000000 } })]);
+  // 2027.01~2027.06 목표 1,200만: 6월까지 300만 모음 (25.0%), 8월에 봐도 6월 결과 그대로
+  assert.deepEqual(goalProgress(d, "2027-06", 12000000, "period", "2027-01", "2027-06"), { value: 3000000, tenths: 250 });
+  assert.deepEqual(goalProgress(d, "2027-08", 12000000, "period", "2027-01", "2027-06"), { value: 3000000, tenths: 250 });
+  // 끝 달 없으면 예전처럼 지금 달까지
+  assert.deepEqual(goalProgress(d, "2027-08", 12000000, "period", "2027-01"), { value: 10000000, tenths: 833 });
+  assert.equal(goalProgress(d, "2026-12", 12000000, "period", "2027-01", "2027-06"), null); // 시작 전
+  assert.throws(() => goalProgress(d, "2027-03", 12000000, "period", "2027-03", "2027-02")); // 끝 달이 시작 달보다 앞
+  const { validateState } = await import("../src/backup.js");
+  validateState({ ...base([]), goals: [{ kind: "period", target: 1, start: "2027-01", end: "2027-01" }] });
+  assert.throws(() => validateState({ ...base([]), goals: [{ kind: "period", target: 1, start: "2027-02", end: "2027-01" }] }));
+  assert.throws(() => validateState({ ...base([]), goals: [{ kind: "net", target: 1, end: "2027-01" }] }));
+});

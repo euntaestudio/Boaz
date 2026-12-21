@@ -17,6 +17,6 @@ export function demoState() {
     a("a9", "k-irp", "IRP", { "2026-10": 3100000, "2026-11": 3200000 }),
     a("a10", "k-retire", "퇴직연금", { "2026-10": 8000000 }),
   ];
-  s.goals = [{ kind: "period", target: 12000000, start: "2026-11" }];
+  s.goals = [{ kind: "period", target: 12000000, start: "2026-11", end: "2027-10" }];
   return s;
 }
