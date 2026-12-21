@@ -1,15 +1,15 @@
 // Boaz 앱 (ver 0.01): 앱 틀 + 매달 입력
 // 사용자 글자(자산 이름 등)는 textContent로만 넣는다 (backup-spec.md 2번)
 import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
-import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
+import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange, validateState } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing, PRINCIPAL_TEMPLATES, planPrincipal, applyPrincipal } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain } from "./calc.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText, principalAt, gain, checkAmount } from "./calc.js";
 import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon, axisTicks, axisLabel } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME, PRINCIPAL_FORM, setIncluded } from "./assetadd.js";
 import { demoState } from "./demo.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.22";
+const VERSION = "0.23";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -854,17 +854,17 @@ function assetsScreen() {
       h("div", { class: "group-head" },
         h("span", { class: "group-no", text: String(++no).padStart(2, "0") }),
         h("span", { class: "group-name", text: GROUP_NAME[g] }),
-        h("span", { class: "group-total" }, g === "debt" ? (t.debt > 0 ? won(-t.debt) : "0") : won(g === "life" ? t.life : t.retire), unit("u18"))),
+        h("span", { class: "group-total" }, g === "debt" ? wonNode(t.debt > 0 ? -t.debt : 0) : wonNode(g === "life" ? t.life : t.retire), unit("u18"))),
       kinds.map(({ k, assets }) => [
         assets.length === 1 && assets[0].name === k.name ? null
-          : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, won(assets.reduce((s, a) => s + (a.excluded === true ? 0 : value(a, now).value), 0)), unit("u12"))),
+          : h("div", { class: "kind-label" }, h("span", { text: k.name }), h("span", {}, wonNode(assets.reduce((s, a) => s + (a.excluded === true ? 0 : value(a, now).value), 0)), unit("u12"))),
         assets.map((a) => {
           const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null;
           const ex = a.excluded === true;
           // 순자산 제외는 금액 아래 (이름 아래는 만기·용도 자리, Tae 2026.12.21 월)
           return h("button", { class: "item" + (ex ? " soft" : ""), onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
-            h("div", { class: "amt-col" }, h("span", { class: "amt" }, won(value(a, now).value), unit("u15")), ex ? h("div", { class: "sm ex", text: "순자산 제외" }) : null));
+            h("div", { class: "amt-col" }, h("span", { class: "amt" }, wonNode(value(a, now).value), unit("u15")), ex ? h("div", { class: "sm ex", text: "순자산 제외" }) : null));
         }),
       ]))),
     closedSection(now, no),
@@ -889,6 +889,58 @@ function closedSection(now, no) {
 
 // ---------- 자산 상세 ----------
 let detail = null; // { id }
+
+// 자산 상세 달별 기록에서 한 달을 눌러 그 달 금액 고치기 (Tae 2026.12.21 월)
+async function openMonthEdit(a, m) {
+  const kind = state.kinds.find((k) => k.id === a.kindId);
+  const v = value(a, m);
+  const entered = v && !v.carried;
+  const amt = amountRow(`${monthName(m)} 금액`, entered ? groupDigits(String(v.value)) : "");
+  if (!entered && v) amt.input.placeholder = won(v.value);
+  const hasP = PRINCIPAL_TEMPLATES.has(kind.template);
+  const p = hasP ? principalAt(a, m) : null;
+  const prow = hasP ? amountRow("원금", p && !p.carried ? groupDigits(String(p.value)) : "") : null;
+  if (prow && p && p.carried) prow.input.placeholder = won(p.value);
+  const err = h("p", { class: "err hidden" });
+  const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
+  const canClear = entered && m !== a.startMonth;
+  await sheetDone((done) => [
+    h("div", { class: "meta", text: `${a.name} · ${monthDot(m)}` }),
+    h("div", { class: "q", text: `${monthName(m)} 금액 고치기` }),
+    amt.el, prow ? prow.el : null, err,
+    h("button", { class: "big-btn", onclick: () => {
+      const text = amt.input.value.trim();
+      const n = text === "" ? null : parseAmountText(text.replace(/^[-−]/, ""));
+      if (text !== "" && n === null) return fail("숫자만 넣을 수 있어요.");
+      const ptext = prow ? prow.input.value.trim() : "";
+      const pn = ptext === "" ? null : parseAmountText(ptext);
+      if (ptext !== "" && pn === null) return fail("원금은 숫자만 넣을 수 있어요.");
+      if (n === null && pn === null) return done(false);
+      try {
+        let next = state;
+        if (n !== null) {
+          const val = /^[-−]/.test(text) ? -n : n;
+          const bad = checkAmount(val, a.allowNegative === true, kind.group === "debt");
+          if (bad) return fail(bad === "tooLarge" ? "1조 원보다 작은 금액만 넣을 수 있어요." : "0원 아래로는 매달 입력에서 기록해 주세요.");
+          next = applyChanges(next, m, [{ assetId: a.id, value: val }]);
+        }
+        if (pn !== null) next = applyPrincipal(next, m, [{ assetId: a.id, value: pn }]);
+        commitState(next, `${monthName(m)} 금액을 저장했어요.`); done(true);
+      } catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
+    } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
+    canClear ? h("button", { class: "text-btn danger center", text: "이 달 기록 지우기", onclick: async () => {
+      done(false);
+      const ok = await ask(`${monthName(m)} 기록을 지울까요?`, "지우면 이 달은 저번 달 금액을 이어 써요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
+      if (!ok) return;
+      try {
+        const { [m]: _, ...rest } = a.records;
+        const next = { ...state, assets: state.assets.map((x) => (x.id === a.id ? { ...x, records: rest, ...(x.filledMonths ? { filledMonths: x.filledMonths.filter((f) => f !== m) } : {}) } : x)) };
+        validateState(next);
+        commitState(next, `${monthName(m)} 기록을 지웠어요.`);
+      } catch { toast("지우지 못했어요."); }
+    } }) : null,
+  ]);
+}
 
 // 원금이 있으면 평가 손익 (명세 8-5): "원금 3,300,000원 · 평가 손익 ▲ 150,000원 · 4.5%"
 function gainLine(a, m) {
@@ -920,7 +972,7 @@ function detailScreen() {
     const m = monthString(i), v = value(a, m);
     if (!v) continue;
     const tag = !v.carried && filled.has(m) ? "채움" : null;
-    rows.push(h("div", { class: "mrow" + (tag || v.carried ? " soft" : "") },
+    rows.push(h("button", { class: "mrow" + (tag || v.carried ? " soft" : ""), "aria-label": `${monthDot(m)} 금액 고치기`, onclick: () => openMonthEdit(a, m) },
       h("span", { class: "m" }, monthDot(m), tag ? h("small", { text: tag }) : null),
       v.carried ? h("span", { class: "amt dash", text: "-" }) : h("span", { class: "amt" }, wonNode(v.value), unit("u15"))));
   }
@@ -938,7 +990,7 @@ function detailScreen() {
     h("section", { class: "group", style: "margin-top:40px" },
       h("div", { class: "group-head" }, h("span", { class: "group-no", text: "01" }), h("span", { class: "group-name", text: "달별 기록" })),
       rows),
-    h("p", { class: "gnote", text: "달별 금액은 매달 입력에서 고쳐요. '-'는 적지 않은 달이에요. 그달은 저번 달 금액으로 계산해요." }),
+    h("p", { class: "gnote", text: "달을 누르면 그 달 금액을 고칠 수 있어요. '-'는 적지 않은 달이라 저번 달 금액으로 계산해요." }),
     h("div", { style: "height:40px" }));
 }
 
@@ -1073,7 +1125,7 @@ function formScreen() {
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
     h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),
     h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
-    h("div", { class: "desc", text: adding.editId ? "금액은 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
+    h("div", { class: "desc", text: adding.editId ? "금액은 자산 화면의 달별 기록이나 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
     section("01", "기본 정보", adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
     section("02", `${kind.name} 정보`, extra, true),
     section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
@@ -1254,3 +1306,18 @@ document.addEventListener("touchmove", (e) => {
   if (e.touches && e.touches.length > 1) return;
   e.preventDefault();
 }, { passive: false });
+
+// 화면 왼쪽 끝에서 오른쪽으로 밀면 이전 화면 (아이폰처럼). 입력·편집 중인 화면(매달 입력, 자산 추가·편집)은 빼요 (Tae 2026.12.21 월)
+let edge = null;
+document.addEventListener("touchstart", (e) => {
+  const x = e.touches[0].clientX;
+  edge = x < 25 && !document.querySelector(".sheet") && !monthly && adding?.step !== "form" && (detail || subScreen || adding?.step === "kind") ? { x, y: e.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!edge) return;
+  const dx = e.changedTouches[0].clientX - edge.x, dy = Math.abs(e.changedTouches[0].clientY - edge.y);
+  edge = null;
+  if (dx < 80 || dy > 60) return;
+  if (detail) detail = null; else if (subScreen) subScreen = null; else if (adding?.step === "kind") adding = null;
+  render(); window.scrollTo(0, 0);
+});
