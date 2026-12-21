@@ -3,12 +3,12 @@
 import { loadState, saveState, emptyState, keepBeforeRestore } from "./store.js";
 import { makeBackup, readBackup, makeCsv, backupFileName, csvFileName, recordRange } from "./backup.js";
 import { buildRows, planSave, applyChanges, prevMonthMissing } from "./monthly.js";
-import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths } from "./calc.js";
-import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear } from "./format.js";
+import { totals, prevMonth, monthIndex, monthString, appStartMonth, value, change, monthlyTotals, roundTenths, parseAmountText } from "./calc.js";
+import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, monthKo, monthNear, koreanWon } from "./format.js";
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.10";
+const VERSION = "0.11";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -119,7 +119,7 @@ function homeScreen() {
   }
   const parts = [["생활", t.life, "var(--ink)"], ["노후", t.retire, "var(--brass)"]];
   const barTotal = Math.max(0, t.life) + Math.max(0, t.retire);
-  return h("div", { class: "screen tabbed" }, head,
+  return h("div", { class: "screen tabbed fit" }, head,
     h("div", { class: "home-label" }, h("span", { text: "순자산" }), h("span", { text: monthDot(now) })),
     h("div", { class: "home-num" }, showWon(t.net), h("small", { text: " 원" })),
     changeLine,
@@ -156,6 +156,8 @@ function homeChart(now) {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart");
   const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
   const dense = n > 12;
+  // 가로선 4줄 (위·아래 끝과 3등분), 세로선은 달마다 (12칸 이하일 때)
+  [0.5, H / 3, (2 * H) / 3, H - 0.5].forEach((gy) => add("line", { x1: 0, x2: W, y1: gy, y2: gy, stroke: "#DAD8D2" }));
   if (!dense) xs.forEach((x) => add("line", { x1: x, x2: x, y1: 0, y2: H, stroke: "#DAD8D2" }));
   let d = "", prev = null;
   rows.forEach((r, i) => {
@@ -567,9 +569,11 @@ function assetRow(r) {
       ev.target.value = g;
       ev.target.setSelectionRange(Math.max(0, g.length - pos), Math.max(0, g.length - pos));
       setEdit({ text: g });
+      kor.textContent = korOf(g, mode === "delta" && (monthly.edits[r.asset.id]?.sign === "-"));
       refreshTotals();
     },
   });
+  const kor = h("div", { class: "kor", text: korOf(value, mode === "delta" && e.sign === "-") });
   if (r.savedValue !== null && r.savedValue < 0 && mode === "total" && e.text === undefined && r.entered) input.value = `-${groupDigits(-r.savedValue)}`;
   const prevLine = r.prevValue === null ? null : h("div", { class: "sub" }, `저번 달 ${won(r.prevValue)}`, unit("u12"));
   const typedOk = r.shown.source === "typed" && !r.shown.invalid;
@@ -585,7 +589,15 @@ function assetRow(r) {
     h("div", { class: "entry" },
       mode === "delta" ? h("button", { class: "sign", "aria-label": e.sign === "-" ? "빼기" : "더하기", text: e.sign === "-" ? "−" : "+", onclick: () => { setEdit({ sign: e.sign === "-" ? "+" : "-" }); render(); } }) : null,
       h("div", { class: "field" }, input, unit("u18"))),
-    prevLine, nowLine);
+    kor, prevLine, nowLine);
+}
+
+// 입력 칸 아래 한글 금액 (1,000,000 → 백만원)
+function korOf(text, minus) {
+  const v = parseAmountText(String(text || "").replace(/^[-−]/, ""));
+  if (v === null || v === 0) return "";
+  const neg = minus || /^[-−]/.test(String(text));
+  return koreanWon(neg ? -v : v);
 }
 
 // 입력할 때마다 합계만 다시 그림 (입력 칸은 그대로 두어 키보드가 닫히지 않게)
@@ -833,6 +845,7 @@ function formScreen() {
     const note = h("div", { class: "note hidden" });
     let field;
     const onChange = (v) => { f[key] = v; adding.touched[key] = true; refreshForm(); };
+    let korEl = null;
     if (def.kind === "date") {
       const shown = h("span", { class: "shown", text: f[key] ? dateDot(f[key]) : "" });
       const btn = h("button", { class: "date-btn", "aria-label": label, "data-key": key, onclick: () => openDatePicker(f[key] || null, key === "openDate" ? todayStr() : null, (v) => {
@@ -853,9 +866,11 @@ function formScreen() {
         },
       });
       field = h("div", { class: "field" }, input, unitText ? h("span", { class: "u18", text: unitText }) : null);
+      if (def.kind === "won") { korEl = h("div", { class: "kor", text: korOf(f[key]) }); input.addEventListener("input", () => { korEl.textContent = korOf(input.value); }); }
     }
     const r = h("div", { class: "frow" + (def.note && !(adding.editId && key === "openDate") ? " has-note" : ""), "data-row": key },
       h("div", { class: "line" }, h("span", { class: "lb", text: label }), field),
+      korEl,
       def.note && !(adding.editId && key === "openDate") ? h("div", { class: "note", text: def.note, "data-default": def.note }) : note);
     return r;
   };

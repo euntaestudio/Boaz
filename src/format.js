@@ -33,3 +33,29 @@ export const dateKo = (d) => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${
 export const monthKo = (ym) => `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}월`;
 // 이번 달과 해가 같으면 "11월", 다르면 "2025년 11월"
 export const monthNear = (ym, now) => (ym.slice(0, 4) === now.slice(0, 4) ? `${Number(ym.slice(5, 7))}월` : monthKo(ym));
+
+// 금액을 한글로 (입력 칸 아래 읽기용). 1,000,000 → "백만원", 12,345,678 → "천이백삼십사만 오천육백칠십팔원"
+// 십·백·천·만 앞의 '일'은 뺀다 (일백만원 대신 백만원). 억·조 앞의 '일'은 남긴다 (일억원).
+const DIG = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+function four(n) {
+  let s = "";
+  [[1000, "천"], [100, "백"], [10, "십"], [1, ""]].forEach(([u, name]) => {
+    const d = Math.floor(n / u) % 10;
+    if (!d) return;
+    s += (d === 1 && u > 1 ? "" : DIG[d]) + name;
+  });
+  return s;
+}
+export function koreanWon(n) {
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n === 0) return "";
+  const neg = n < 0;
+  let x = Math.abs(n);
+  const parts = [];
+  [[1e12, "조"], [1e8, "억"], [1e4, "만"], [1, ""]].forEach(([u, name]) => {
+    const g = Math.floor(x / u);
+    x -= g * u;
+    if (!g) return;
+    parts.push((name === "만" && g === 1 ? "" : four(g)) + name);
+  });
+  return (neg ? "마이너스 " : "") + parts.join(" ") + "원";
+}

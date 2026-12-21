@@ -30,14 +30,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 화면 */
 .screen { min-height: 100vh; padding-top: max(env(safe-area-inset-top), 47px); } /* 안전 영역 값이 0으로 오는 기기에서도 상태 표시줄과 겹치지 않게 */
+.screen.fit { height: 100dvh; overflow: hidden; }
 .screen.tabbed { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
-.topbar { padding: 0 15px 0 10px; height: 45px; display: flex; justify-content: space-between; align-items: center; }
+.topbar { padding: 0 15px 0 10px; height: 40px; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .month-pick { position: relative; display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 600; line-height: 1.2; padding-right: 10px; }
 .month-pick .chev { display: flex; position: relative; top: 2.25px; } /* 공통 규칙 33: 15 글씨는 화살표 아래 끝 = 글자 바닥선 */
 .month-pick select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
-.title { margin: 0 25px; height: 45px; display: flex; align-items: center; font-size: 28px; font-weight: 600; line-height: 1.2; } /* 탭 화면 제목 줄과 같은 자리 */
+.title { margin: 0 25px; height: 40px; display: flex; align-items: center; font-size: 28px; font-weight: 600; line-height: 1.2; } /* 탭 화면 제목 줄과 같은 자리 */
 .desc { margin: 10px 25px 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 .desc-link { display: inline-block; margin-left: 5px; color: var(--ink); font-weight: 600; font-size: 12px; }
 
@@ -69,6 +70,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .field input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; text-align: right; font: inherit; font-size: 18px; font-weight: 600; color: var(--ink); padding: 0; font-variant-numeric: tabular-nums; }
 .field input::placeholder { color: var(--gray); opacity: 1; }
 .field .u18 { color: var(--gray); font-size: 18px; font-weight: 600; }
+.kor { margin-top: 10px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.kor:empty { display: none; }
 .sub { margin-top: 10px; display: flex; justify-content: flex-end; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .sub.bad { color: var(--burgundy); }
 
@@ -97,8 +100,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .home-change .v { font-weight: 600; }
 .home-change .v.up { color: var(--up); }
 .home-change .v.down { color: var(--down); }
-.home-rule { margin: 40px 25px 0; border-top: 1px solid var(--ink); }
-.home-chart { margin: 25px 25px 0; }
+.home-rule { margin: 30px 25px 0; border-top: 1px solid var(--ink); }
+.home-chart { margin: 20px 25px 0; }
 .chart-wrap { position: relative; touch-action: pan-y; }
 .chart { display: block; width: 100%; height: auto; overflow: visible; }
 .chart-tip { position: absolute; top: -32px; padding: 5px 8px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
@@ -107,21 +110,21 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .range { margin: 20px 25px 0; display: flex; gap: 20px; font-size: 12px; line-height: 1.2; }
 .range button { padding-bottom: 4.5px; }
 .range button.on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
-.home-split { margin: 35px 25px 0; }
+.home-split { margin: 30px 25px 0; }
 .home-split .bar { display: flex; height: 4px; gap: 4px; }
 .home-split .cols { margin-top: 15px; display: flex; gap: 10px; }
 .home-split .col { flex: 1; }
 .home-split .k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .home-split .k i { width: 6px; height: 6px; }
 .home-split .v { margin-top: 10px; font-size: 15px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
-.home-btn { margin: 35px 25px 0; }
+.home-btn { margin: 30px 25px 0; }
 .empty { margin: 40px 25px 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 
 /* 자산 목록 */
-.page-bar { height: 45px; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+.page-bar { height: 40px; padding: 0 25px 0 10px; display: flex; justify-content: space-between; align-items: center; }
 .page-bar .pb-right { display: flex; align-items: center; }
 .page-bar .pb-right .icon-btn { margin-right: -11px; }
-.page-head { padding: 0 25px; height: 45px; display: flex; align-items: center; }
+.page-head { padding: 0 25px; height: 40px; display: flex; align-items: center; }
 .back-link { height: 44px; display: flex; align-items: center; gap: 2px; font-size: 15px; line-height: 1.2; }
 .back-link span:first-child { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; margin-right: -12px; }
 .page-head .info-btn { margin-left: 3px; align-self: center; }
@@ -178,7 +181,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 자산 상세 */
 button.item { width: 100%; text-align: left; }
-.head-text { height: 44px; padding: 0 0 0 10px; font-size: 15px; font-weight: 600; line-height: 1.2; }
+.head-text { height: 45px; padding: 0 0 0 10px; font-size: 15px; font-weight: 600; line-height: 1.2; }
 .topbar .head-text { margin-right: 10px; }
 .detail-name { margin: 10px 25px 0; display: flex; align-items: center; gap: 8px; font-size: 28px; font-weight: 600; line-height: 1.2; }
 .info-btn { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; margin-left: -5px; }
@@ -277,7 +280,7 @@ body.typing .save-wrap { display: none; }
 .splash .shapes svg { display: block; }
 .splash .name span { display: block; }
 .splash .name { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; line-height: 1.2; }
-.splash .by { position: absolute; bottom: calc(40px + env(safe-area-inset-bottom)); font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.splash .by { position: absolute; bottom: calc(60px + env(safe-area-inset-bottom)); font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 </style>
 </head>
 <body>
@@ -286,7 +289,7 @@ body.typing .save-wrap { display: none; }
     <div class="shapes"><svg width="18" height="18" viewBox="24 72 36 36"><path d="M26 74H32V88H52V74H58V106H26Z" fill="#1C1C1E" stroke="#1C1C1E" stroke-width="4" stroke-linejoin="round"/></svg><svg width="18" height="18" viewBox="72 72 36 36"><circle cx="90" cy="90" r="18" fill="#B3B1AB"/></svg><svg width="18" height="18" viewBox="120 72 36 36"><path d="M122 106L154 106L138 74Z" fill="#8A8883" stroke="#8A8883" stroke-width="4" stroke-linejoin="round"/></svg></div>
     <div class="name" aria-label="BOAZ"><span style="transform:translateX(-0.25px)">B</span><span style="transform:translateX(0.08px)">O</span><span style="transform:translateX(0.66px)">A</span><span style="transform:translateX(1.24px)">Z</span></div>
   </div>
-  <div class="by">euntae studio · ver 0.10</div>
+  <div class="by">© 2026 euntae studio</div>
 </div>
 <main id="app"></main>
 <script type="module" src="src/app.js"></script>
