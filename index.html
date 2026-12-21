@@ -92,9 +92,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .big-btn:disabled .arrow { color: var(--bg); }
 
 /* 하단 탭 */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 8px 8px env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(49px + env(safe-area-inset-bottom)); padding: 0 8px; /* 아이콘·글자 묶음을 윗선과 화면 맨 아래 사이 한가운데에 (Tae 2026.12.21 월) */ display: flex; background: var(--bg); border-top: 1px solid var(--line); } 
 .tabbar button { flex: 1; display: flex; justify-content: center; align-items: center; }
-.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 41px; justify-content: flex-start; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
+.tabbar .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 20px; min-height: 41px; justify-content: center; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--light); }
 .tabbar .tab svg { stroke: var(--light); }
 .tabbar .on .tab { color: var(--ink); font-weight: 600; }
 .tabbar .tab svg { width: 24px; height: 24px; }
