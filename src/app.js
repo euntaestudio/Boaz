@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.33";
+const VERSION = "0.34";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -984,7 +984,7 @@ function assetsScreen() {
           const sub = a.purpose ? a.purpose : a.maturity ? `만기 ${dateNoDay(a.maturity)}` : null;
           const ex = a.excluded === true;
           // 순자산 제외는 금액 아래 (이름 아래는 만기·용도 자리, Tae 2026.12.21 월)
-          return h("button", { class: "item" + (ex ? " soft" : ""), onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
+          return h("button", { class: "item" + (ex ? " soft" : ""), onclick: () => { openDetail(a.id); } },
             h("div", {}, h("div", { class: "nm", text: a.name }), sub ? h("div", { class: "sm", text: sub }) : null),
             h("div", { class: "amt-col" }, h("span", { class: "amt" }, wonNode(value(a, now).value), unit("u15")), ex ? h("div", { class: "sm ex", text: "순자산 제외" }) : null));
         }),
@@ -1004,13 +1004,17 @@ function closedSection(now, no) {
       h("span", { class: "group-name", text: "정리한 자산" }),
       h("span", { class: "group-count", text: `${list.length}개` }),
       h("span", { class: "chev" + (showClosed ? " up" : ""), html: ICON.chev })),
-    showClosed ? list.map((a) => h("button", { class: "item", onclick: () => { detail = { id: a.id }; render(); window.scrollTo(0, 0); } },
+    showClosed ? list.map((a) => h("button", { class: "item", onclick: () => { openDetail(a.id); } },
       h("div", {}, h("div", { class: "nm", text: a.name }), h("div", { class: "sm", text: `${monthDot(a.closedMonth)} 정리` })),
       h("span", { class: "amt soft", text: "-" }))) : null);
 }
 
 // ---------- 자산 상세 ----------
 let detail = null; // { id }
+// 자산 목록에서 상세로 들어갈 때 목록 스크롤 자리를 기억해 두고, 돌아오면 그 자리로 (Tae 2026.12.22 화)
+let listScroll = 0;
+function openDetail(id) { listScroll = window.scrollY; detail = { id }; render(); window.scrollTo(0, 0); }
+function backToList() { detail = null; render(); window.scrollTo(0, listScroll); }
 
 // 한 달 기록 삭제 (확인 창 뒤). 삭제하면 그 달은 저번 달 금액을 이어 씀. 시작 달은 삭제하지 않음
 async function deleteMonthRecord(a, m) {
@@ -1142,9 +1146,12 @@ function gainLine(a, m) {
   const g = gain(a, m);
   if (!g || hideAmounts) return null;
   const pct = g.pctTenths === null ? "" : ` · ${(Math.abs(g.pctTenths) / 10).toFixed(1)}%`;
-  return h("div", { class: "home-change gain-line" },
-    h("span", { class: "lb", text: `원금 ${won(g.principal)}원 · 평가 손익\u00A0 ` }),
-    h("span", { class: "v" + (g.diff > 0 ? " up" : g.diff < 0 ? " down" : ""), text: g.diff === 0 ? `0원${pct}` : `${g.diff > 0 ? "▲" : "▼"} ${won(Math.abs(g.diff))}원${pct}` }));
+  // 원금 한 줄, 평가 손익 다음 줄 (Tae 2026.12.22 화)
+  return h("div", { class: "gain-lines" },
+    h("div", { class: "home-change" }, h("span", { class: "lb", text: `원금 ${won(g.principal)}원` })),
+    h("div", { class: "home-change gain-line" },
+      h("span", { class: "lb", text: "평가 손익\u00A0 " }),
+      h("span", { class: "v" + (g.diff > 0 ? " up" : g.diff < 0 ? " down" : ""), text: g.diff === 0 ? `0원${pct}` : `${g.diff > 0 ? "▲" : "▼"} ${won(Math.abs(g.diff))}원${pct}` })));
 }
 // 외화 통장: 이 달 외화 금액과 환율 "1,200.50 USD · 환율 1,468.35원"
 function fxLine(a, m) {
@@ -1189,7 +1196,7 @@ function detailScreen() {
   return h("div", { class: "screen" },
     pageHead([h("span", { class: "t", text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })],
       h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) }),
-      h("button", { class: "back-link", "aria-label": "자산으로 돌아가기", onclick: () => { detail = null; render(); } }, h("span", { html: ICON.back }), h("span", { text: "자산" }))),
+      h("button", { class: "back-link", "aria-label": "자산으로 돌아가기", onclick: backToList }, h("span", { html: ICON.back }), h("span", { text: "자산" }))),
     h("div", { class: "detail-label", text: a.closedMonth ? `${kind.name} · ${GROUP_NAME[kind.group]} · ${monthDot(a.closedMonth)} 정리` : `${kind.name} · ${GROUP_NAME[kind.group]}` }),
     h("div", { class: "detail-num" + (cur ? "" : " soft") }, showVal, h("small", { text: " 원" })),
     changeLine,
@@ -1319,6 +1326,7 @@ function fxBlock(rows, opt) {
     }
     const ws = rows.map((row) => rowWon(row.amt ? row : { ...row, amt: opt.placeholders?.[row.currency] || "" })); // 비운 칸은 저번 금액을 이어 씀
     totalEl.textContent = opt.amounts && rows.length > 1 && ws.every((w) => w !== null) ? `원화 합계 ${won(ws.reduce((s, w) => s + w, 0))}원` : "";
+    box.classList.toggle("has-total", !!totalEl.textContent); // 합계가 있으면 바로 위 얇은 선은 빼고 두꺼운 선 하나만
   };
   const done = (row) => {
     if (row.els && document.activeElement !== row.els.rate) row.els.rate.value = row.rate || "";
@@ -1388,7 +1396,7 @@ function fxBlock(rows, opt) {
     for (const row of rows) if (row.currency === "KRW") { row.rate = "1"; row.rateAuto = false; row.note = ""; } // 원화는 환율 1원 고정 (명세 8-7)
     rows.forEach((row, i) => {
       const used = new Set(rows.filter((x) => x !== row).map((x) => x.currency));
-      const group = h("div", { class: "fx-row" });
+      const group = h("div", { class: "fx-row" + (i === rows.length - 1 ? " last" : "") });
       if (opt.editCurrencies) {
         const sel = h("select", { "aria-label": `통화 ${i + 1}`, onchange: (e) => {
           row.currency = e.target.value; row.rate = ""; row.rateAuto = true; row.note = ""; row.touched = true; row.ref = null;
@@ -1416,12 +1424,12 @@ function fxBlock(rows, opt) {
       }
       kids.push(group);
     });
+    kids.push(totalEl); // 합계는 통화 줄 바로 아래, '+ 통화 더하기'는 그 아래
     if (opt.editCurrencies && rows.length < CURRENCIES.length) kids.push(h("button", { class: "text-btn fx-add", text: "+ 통화 더하기", onclick: () => {
       const code = CURRENCIES.find((c) => !rows.some((x) => x.currency === c.code)).code;
       const row = { currency: code, amt: "", rate: "", rateAuto: true };
       rows.push(row); paint(); opt.onChange(); fetchIfNeeded(row);
     } }));
-    kids.push(totalEl);
     box.replaceChildren(...kids);
     upd();
   };
@@ -1729,6 +1737,6 @@ document.addEventListener("touchend", (e) => {
   const dx = e.changedTouches[0].clientX - edge.x, dy = Math.abs(e.changedTouches[0].clientY - edge.y);
   edge = null;
   if (dx < 80 || dy > 60) return;
-  if (detail) detail = null; else if (subScreen) subScreen = null; else if (adding?.step === "kind") adding = null;
+  if (detail) { backToList(); return; } else if (subScreen) subScreen = null; else if (adding?.step === "kind") adding = null;
   render(); window.scrollTo(0, 0);
 });

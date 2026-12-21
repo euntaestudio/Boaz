@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mask i { position: relative; display: inline-block; font-style: normal; }
 .mask i b { visibility: hidden; font-weight: inherit; }
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
-.screen.tabbed { padding-bottom: calc(49px + env(safe-area-inset-bottom)); } /* 탭 바: 아이폰 기본 탭 바와 같은 49 + 안전 영역 (Tae 2026.12.21 월) */
+.screen.tabbed { padding-bottom: calc(48px + env(safe-area-inset-bottom)); } /* 탭 바 49 + 안전 영역에서 1 뺌: 맨 아래 목록 구분선이 탭 바 윗선과 겹쳐 한 줄로 보이게 (Tae 2026.12.22 화) */
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
 .topbar { padding: 0 15px 0 10px; height: 40px; align-items: flex-start !important; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
@@ -119,7 +119,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .chart-tip { position: absolute; top: -32px; padding: 5px 8px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 .chart-months { margin: 10px 0 0 45px; display: flex; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .chart-months span { flex: 1; text-align: center; white-space: nowrap; }
-.range { margin: 20px 25px 0; display: flex; gap: 20px; font-size: 12px; line-height: 1.2; }
+.range { margin: 20px 25px 0; display: flex; gap: 20px; font-size: 15px; line-height: 1.2; } /* 목록 탭과 같은 종류라 같이 15 (공통 규칙 24) */
 .range button { padding-bottom: 4.5px; }
 .range button.on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
 .home-split { margin: 30px 25px 0; }
@@ -149,7 +149,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .page-head .ph-left > .info-btn { align-self: center; }
 .page-head .ph-right { display: flex; align-items: center; }
 .page-head .t { font-size: 28px; font-weight: 600; line-height: 1.2; }
-.page-head .tabs { margin-left: 25px; font-size: 12px; line-height: 1.2; }
+.page-head .tabs { margin-left: 25px; font-size: 15px; line-height: 1.2; } /* 누르는 글자는 15 이상 (공통 규칙 17, Tae 2026.12.22 화) */
 .page-head .tabs .on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
 .list-group { margin: 45px 25px 0; }
 /* 저축 목표 (F '자산 2' 시안: 라벨 12 · 달성률 40 Light · 오른쪽 금액 12 · 막대 8) */
@@ -161,7 +161,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .goal-amt .of { display: inline-block; margin-top: 5px; }
 .goal-bar { margin-top: 15px; height: 8px; border-radius: 4px; background: #DAD8D2; overflow: hidden; }
 .goal-bar > div { height: 8px; border-radius: 4px; background: var(--ink); }
-.goal-empty { margin: 25px 25px 0 auto; }
+.goal-empty { display: block; margin: 15px 25px 0 auto; }
+.goal-empty + .list-group { margin-top: 25px; } /* 목표가 없을 때는 글자 버튼 한 줄이라 여백을 줄임 (Tae 2026.12.22 화) */
 .goal-kind { font-size: 15px; gap: 20px; margin: 20px 0 0; }
 .goal-help { margin: 10px 0 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .kind-label { padding-top: 20px; padding-bottom: 5px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }
@@ -195,6 +196,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .fx-row + .fx-row { border-top: 1px solid var(--line); }
 .asset .fx-row { padding: 5px 0 15px; } /* 매달 입력: 통화 사이 줄 위아래 15씩 */
 .fx-block .fx-total { padding: 10px 15px 0 0; border-top: 2px solid var(--ink); } /* 원화 합계 위 두꺼운 선 (Tae 2026.12.22 화) */
+.fx-block.has-total > .fx-row.last .frow:last-of-type { border-bottom: 0; }
+
+[data-row="fxRows"] { border-bottom: 1px solid var(--line); } /* 자산 추가·편집: 통화 묶음 아래 다음 칸(개설일)과 나누는 선 */
 .rate-undo { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; align-self: stretch; color: var(--ink); }
 .rate-undo.same { color: var(--light); } /* 원화 합계 끝도 위 '원화 ○원' 줄과 같은 x */
 .fx-block .text-btn.fx-add { display: block; margin: 10px 0 15px auto; }
@@ -212,7 +216,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 아래에서 올라오는 창 */
 .sheet-back { position: fixed; inset: 0; background: rgba(28,28,30,0.45); z-index: 40; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; padding: 10px 25px calc(38px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; padding: 10px 25px calc(25px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s; }
 .sheet.with-btn { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .sheet .handle { margin: 0 auto; width: 40px; height: 5px; flex: none; border-radius: 3px; background: var(--line); }
 .sheet .meta { margin-top: 25px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
@@ -236,7 +240,8 @@ button.item { width: 100%; text-align: left; }
 .amt-col .sm.ex { margin-right: 9px; } /* 끝을 금액 '원' 글자 오른쪽 끝에 맞춤 */
 .ex-tag { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--gray); }
 .item.soft .nm, .item.soft .amt { color: var(--gray); }
-.gain-line { margin-top: 10px; }
+.gain-lines > .home-change:first-child { margin-top: 10px; }
+.gain-lines > .home-change + .home-change { margin-top: 5px; }
 .detail-num small { font-size: 20px; font-weight: 500; letter-spacing: 0; }
 .mrow { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; }
 .mrow .amt { font-weight: 600; }
