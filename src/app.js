@@ -8,7 +8,7 @@ import { won, groupDigits, monthDot, monthName, thisMonth, dateDot, dateKo, mont
 import { TEMPLATE_FIELDS, kindDesc, questionFor, checkForm, addAsset, updateAsset, deleteAsset, formFromAsset, closeAsset, reopenAsset, isaMaturity, ISA_DEFAULT_NAME } from "./assetadd.js";
 import { demoState } from "./demo.js";
 
-const VERSION = "0.12";
+const VERSION = "0.13";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -93,13 +93,14 @@ function pageHead(title, right, left) {
 let hideAmounts = false;
 try { hideAmounts = localStorage.getItem("boaz.hide") === "1"; } catch {}
 let homeRange = 6; // 6 | 12 | 0(전체)
-const HIDDEN = "••,•••,•••"; // Weighly처럼 숫자 모양을 남긴 가림 (자릿수는 숨김)
-const showWon = (n) => (hideAmounts ? HIDDEN : won(n));
+// 숨김: 보일 때와 같은 글자 수로 숫자만 •로 바꿈. 쉼표·'원' 자리가 숨기기 전과 같다 (Tae 2026.12.21 월)
+const hiddenText = (n) => won(n).replace(/\d/g, "•");
+const showWon = (n) => (hideAmounts ? hiddenText(n) : won(n));
 // 숨김 글자: • 하나가 숫자 한 자리와 같은 폭이라 쉼표와 '원' 자리가 보일 때와 같다 (8자리 기준)
-function mask() {
-  return h("span", { class: "mask", "aria-label": "숨김" }, [...HIDDEN].map((c) => c === "•" ? h("i", {}, h("b", { text: "0" }), h("span", { text: "•" })) : c));
+function mask(n) {
+  return h("span", { class: "mask", "aria-label": "숨김" }, [...hiddenText(n)].map((c) => c === "•" ? h("i", {}, h("b", { text: "0" }), h("span", { text: "•" })) : c));
 }
-const wonNode = (n) => (hideAmounts ? mask() : won(n));
+const wonNode = (n) => (hideAmounts ? mask(n) : won(n));
 
 function homeScreen() {
   const now = thisMonth();
@@ -136,7 +137,7 @@ function homeScreen() {
       barTotal > 0 ? h("div", { class: "bar" }, parts.filter(([, v]) => v > 0).map(([, v, c]) => h("div", { style: `flex:${v};background:${c}` }))) : h("div", { class: "bar" }),
       h("div", { class: "cols" },
         parts.map(([l, v, c]) => h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: `background:${c}` }), l), h("div", { class: "v" }, wonNode(v), "원"))),
-        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v" }, hideAmounts ? mask() : t.debt > 0 ? won(-t.debt) : "0", "원")) : null)),
+        showDebt ? h("div", { class: "col" }, h("div", { class: "k" }, h("i", { style: "background:var(--gray)" }), "부채"), h("div", { class: "v" }, t.debt > 0 ? wonNode(-t.debt) : wonNode(0), "원")) : null)),
     btn,
     tabbar());
 }
@@ -761,7 +762,7 @@ function detailScreen() {
   }
   const last = a.closedMonth ? value(a, prevMonth(a.closedMonth)) : null; // 정리한 자산은 정리 전 마지막 금액을 회색으로
   const shownV = cur || last;
-  const showVal = shownV ? (hideAmounts ? mask() : won(kind.group === "debt" ? -shownV.value : shownV.value)) : "-";
+  const showVal = shownV ? wonNode(kind.group === "debt" ? -shownV.value : shownV.value) : "-";
   return h("div", { class: "screen" },
     pageHead([h("span", { class: "t", text: a.name }), h("button", { class: "info-btn", "aria-label": "계좌 정보", html: ICON.info, onclick: () => openInfo(a) })],
       h("button", { class: "head-text", text: "편집", onclick: () => openEdit(a) }),
@@ -849,7 +850,7 @@ function formScreen() {
   const f = adding.form;
   const row = (key) => {
     const def0 = FIELD[key];
-    const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "ISA 의무 가입 기간 3년에 맞춰 넣어요. 다르면 고쳐 주세요." } : def0;
+    const def = key === "maturity" && kind.template === "isa" ? { ...def0, note: "ISA 의무 가입 기간은 3년이에요. 만기일이 다르면 고쳐 주세요." } : def0;
     const label = typeof def.label === "function" ? def.label(now, debt) : def.label;
     const note = h("div", { class: "note hidden" });
     let field;
