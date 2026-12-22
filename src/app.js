@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.36";
+const VERSION = "0.37";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -558,6 +558,7 @@ async function checkBackupNag() {
 
 // ---------- 만기 알림 (앱을 열 때, 만기일이 지난 자산을 하나씩) ----------
 const eunNeun = (w) => (iGa(w) === "이" ? "은" : "는");
+const eulReul = (w) => (iGa(w) === "이" ? "을" : "를"); // 받침 있으면 을, 없으면 를
 function amountRow(label, initial) {
   const kor = h("div", { class: "kor", text: korOf(initial) });
   const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": label, value: initial, maxlength: 17,
@@ -741,7 +742,7 @@ function assetRow(r) {
   if (r.kind.template === "fx" && Array.isArray(r.asset.currencies)) return fxAssetRow(r);
   const e = monthly.edits[r.asset.id] || {};
   const mode = r.mode;
-  const setEdit = (patch) => { monthly.edits[r.asset.id] = { mode, sign: "+", ...e, ...patch }; };
+  const setEdit = (patch) => { monthly.edits[r.asset.id] = { mode, sign: "+", ...e, ...(monthly.edits[r.asset.id] || {}), ...patch }; }; // 지금 값 위에 합침 (적은 금액이 +/− 누를 때 지워지던 것 고침)
   const placeholder = mode === "delta" ? "0" : r.shown.source === "carried" ? won(r.shown.value) : "";
   const value = e.text !== undefined ? e.text : mode === "total" && r.entered ? groupDigits(r.savedValue) : "";
   const input = h("input", {
@@ -1639,7 +1640,7 @@ async function closeThis() {
     ask("이번 달에 시작한 자산은 정리할 수 없어요.", "잘못 만든 자산이면 삭제를 써 주세요.", [{ label: "확인", value: true, primary: true }]);
     return;
   }
-  const ok = await ask(`${a.name}을(를) 정리할까요?`, `만기·해지로 끝난 자산을 정리해요. ${monthName(now)}부터 순자산에서 빠지고, 지난 기록은 그대로 남아요. 받은 금액은 매달 입력에서 받은 통장에 더해 주세요. 정리는 나중에 취소할 수 있어요.`, [{ label: "취소", value: false }, { label: "정리", value: true, primary: true }]);
+  const ok = await ask(`${a.name}${eulReul(a.name)} 정리할까요?`, `만기·해지로 끝난 자산을 정리해요. ${monthName(now)}부터 순자산에서 빠지고, 지난 기록은 그대로 남아요. 받은 금액은 매달 입력에서 받은 통장에 더해 주세요. 정리는 나중에 취소할 수 있어요.`, [{ label: "취소", value: false }, { label: "정리", value: true, primary: true }]);
   if (!ok) return;
   try { const next = closeAsset(state, a.id, now); saveState(next, storage); state = next; }
   catch { ask("정리하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
@@ -1657,7 +1658,7 @@ async function reopenThis() {
 
 async function removeAsset() {
   const a = state.assets.find((x) => x.id === adding.editId);
-  const ok = await ask(`${a.name}을(를) 삭제할까요?`, "이 자산의 모든 달 기록이 함께 지워지고, 되돌릴 수 없어요. 만기·해지로 끝난 자산은 삭제 대신 정리를 쓰게 될 거예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
+  const ok = await ask(`${a.name}${eulReul(a.name)} 삭제할까요?`, "이 자산의 모든 달 기록이 함께 지워지고, 되돌릴 수 없어요. 만기·해지로 끝난 자산은 삭제 대신 정리를 쓰게 될 거예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
   if (!ok) return;
   try { const next = deleteAsset(state, a.id); saveState(next, storage); state = next; }
   catch { ask("삭제하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
