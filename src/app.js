@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.35";
+const VERSION = "0.36";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -1270,7 +1270,7 @@ function openNewKind() {
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
   const body = h("div", {});
   const paint = () => {
-    const name = h("input", { type: "text", autocomplete: "off", maxlength: 20, class: "txt", "aria-label": "종류 이름", placeholder: "예: 청약, 코인, 전세보증금", value: f.name,
+    const name = h("input", { type: "text", autocomplete: "off", maxlength: 20, class: "txt", "aria-label": "종류 이름", placeholder: "예: 청약, 전세보증금", value: f.name,
       oninput: (e) => { f.name = e.target.value; err.classList.add("hidden"); } });
     const shown = h("span", { class: "shown", text: TEMPLATE_LABEL.find(([v]) => v === f.template)[1] });
     const sel = h("select", { "aria-label": "양식", onchange: (e) => { f.template = e.target.value; if (!f.groupTouched) f.group = defaultGroup(f.template); paint(); } },
