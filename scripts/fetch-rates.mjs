@@ -5,7 +5,8 @@ import { writeFileSync, readFileSync, existsSync } from "node:fs";
 const KEY = process.env.ECOS_API_KEY;
 if (!KEY) { console.error("ECOS_API_KEY 없음"); process.exit(1); }
 const STAT = "731Y001"; // 주요국 통화의 대원화환율 (일별)
-const WANT = { USD: "미국", JPY: "일본", EUR: "유로", CNY: "위안", GBP: "영국", AUD: "호주", CAD: "캐나다", CHF: "스위스", HKD: "홍콩", SGD: "싱가포르" };
+// 통화 → ECOS 항목 코드와 이름 (2026.12.22 항목 목록에서 확인. 이름이 바뀌면 받지 않고 rates-log.json에 오류로 남김)
+const WANT = { USD: ["0000001", "원/미국달러(매매기준율)"], JPY: ["0000002", "원/일본엔(100엔)"], EUR: ["0000003", "원/유로"], CNY: ["0000053", "원/위안(매매기준율)"], GBP: ["0000012", "원/영국파운드"], AUD: ["0000017", "원/호주달러"], CAD: ["0000013", "원/캐나다달러"], CHF: ["0000014", "원/스위스프랑"], HKD: ["0000015", "원/홍콩달러"], SGD: ["0000024", "원/싱가포르달러"] };
 const base = `https://ecos.bok.or.kr/api`;
 const get = async (path) => {
   const res = await fetch(`${base}/${path.replace("{KEY}", KEY)}`);
@@ -16,18 +17,18 @@ const ymd = (d) => d.toISOString().slice(0, 10).replaceAll("-", "");
 
 const diag = { stat: STAT, items: [], errors: [] };
 const items = (await get(`StatisticItemList/{KEY}/json/kr/1/200/${STAT}`))?.StatisticItemList?.row || [];
-diag.items = items.map((r) => `${r.ITEM_CODE} ${r.ITEM_NAME} ${r.CYCLE || ""}`);
+diag.items = items.length;
 const end = new Date(), start = new Date(end.getTime() - 14 * 864e5);
 const old = existsSync("rates.json") ? JSON.parse(readFileSync("rates.json", "utf8")) : { rates: {} };
 const rates = { ...old.rates };
-for (const [code, word] of Object.entries(WANT)) {
-  const it = items.find((r) => r.ITEM_NAME.includes(word) && (r.CYCLE ? r.CYCLE.includes("D") : true));
-  if (!it) { diag.errors.push(`${code}: 항목 없음`); continue; }
+for (const [code, [itemCode, name]] of Object.entries(WANT)) {
+  const it = items.find((r) => r.ITEM_CODE === itemCode && r.ITEM_NAME === name);
+  if (!it) { diag.errors.push(`${code}: 항목 ${itemCode} ${name} 없음`); continue; }
   try {
     const rows = (await get(`StatisticSearch/{KEY}/json/kr/1/100/${STAT}/D/${ymd(start)}/${ymd(end)}/${it.ITEM_CODE}`))?.StatisticSearch?.row || [];
     const last = rows.filter((r) => r.DATA_VALUE && !isNaN(Number(r.DATA_VALUE))).at(-1);
     if (!last) { diag.errors.push(`${code}: 값 없음`); continue; }
-    const per = /100/.test(it.ITEM_NAME) || /100/.test(last.UNIT_NAME || "") ? 100 : 1; // 엔화처럼 100단위로 고시하는 통화
+    const per = /\(100/.test(it.ITEM_NAME) ? 100 : 1; // 엔화처럼 100단위로 고시하는 통화
     const rate = (Number(last.DATA_VALUE) / per).toFixed(4).replace(/\.?0+$/, "");
     rates[code] = { date: `${last.TIME.slice(0, 4)}-${last.TIME.slice(4, 6)}-${last.TIME.slice(6, 8)}`, rate, item: it.ITEM_NAME };
   } catch (e) { diag.errors.push(`${code}: ${e.message}`); }
