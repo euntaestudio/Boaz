@@ -248,7 +248,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* 아래에서 올라오는 창 */
 .sheet-back { position: fixed; inset: 0; background: rgba(28,28,30,0.45); z-index: 40; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; padding: 10px 25px calc(25px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s; }
+.sheet > * { flex-shrink: 0; } /* 창이 넘쳐 스크롤될 때 칸이 눌려 줄지 않게 (Tae 2026.12.24 목) */
+.sheet { max-height: calc(100dvh - max(env(safe-area-inset-top), 47px)); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; padding: 10px 25px calc(25px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s; }
 .sheet.with-btn { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .sheet-x { position: absolute; top: 10px; right: 15px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--ink); }
 .sheet.strict { padding-top: 15px; }

@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.40";
+const VERSION = "0.41";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -449,18 +449,39 @@ function download(name, text, type) {
 
 // 아래에서 올라오는 창 (손잡이를 잡고 내리면 닫힘)
 // strict: 바깥을 누르거나 아래로 끌어도 안 닫히고 오른쪽 위 ✕로만 닫힘 (만기 알림처럼 꼭 답해야 하는 창, Tae 2026.12.22 화)
+
+// 창이 화면(키보드가 뜨면 키보드 위 보이는 곳)보다 길면 창 안에서 스크롤 (Tae 2026.12.24 목: 외화 통장 달 금액 고치기에서 창이 아래로 밀리고 위로 안 올라가던 것)
+// 키보드가 뜨면 창 아래 끝을 키보드 위에 붙이고, 창 높이를 보이는 곳 안으로 줄임. 입력 중인 칸은 창 안에서 보이게 옮김
+function fitSheet(sheet) {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  const fit = () => {
+    const covered = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
+    sheet.style.bottom = covered > 1 ? `${covered}px` : "";
+    sheet.style.maxHeight = covered > 1 ? `${Math.max(200, vv.height - 20)}px` : "";
+    const f = document.activeElement;
+    if (covered > 1 && f && sheet.contains(f) && f.matches("input, textarea")) f.scrollIntoView({ block: "nearest" });
+  };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
+  return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+}
+// 아래로 끌어 닫기: 창 안이 맨 위로 스크롤된 상태에서 아래로 끌 때만 (창 안을 스크롤하는 중에는 창이 따라 내려가지 않음)
+function dragClose(sheet, close, skip) {
+  let y0 = null;
+  sheet.addEventListener("touchstart", (e) => { if (skip?.(e) || sheet.scrollTop > 0) { y0 = null; return; } y0 = e.touches[0].clientY; }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; if (sheet.scrollTop > 0) { y0 = null; sheet.style.transform = ""; return; } sheet.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
+  sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
+}
 function openSheet(children, onClose, strict = false) {
-  let closed = false;
-  const close = () => { if (closed) return; closed = true; back.remove(); sheet.remove(); unlockScroll(); onClose?.(); };
+  let closed = false, unfit = () => {};
+  const close = () => { if (closed) return; closed = true; unfit(); back.remove(); sheet.remove(); unlockScroll(); onClose?.(); };
   lockScroll();
   const back = h("div", { class: "sheet-back", onclick: () => { if (!strict) close(); } });
   const sheet = h("div", { class: "sheet" + (strict ? " strict" : ""), role: "dialog", "aria-modal": "true" },
     strict ? h("button", { class: "sheet-x", "aria-label": "닫기", html: ICON.close, onclick: () => close() }) : h("div", { class: "handle" }), children(close));
+  unfit = fitSheet(sheet);
   if (strict) { document.body.append(back, sheet); return close; }
-  let y0 = null;
-  sheet.addEventListener("touchstart", (e) => { if (e.target.closest("textarea")) return; y0 = e.touches[0].clientY; }, { passive: true });
-  sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; sheet.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
-  sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
+  dragClose(sheet, close, (e) => e.target.closest("textarea"));
   document.body.append(back, sheet);
   return close;
 }
@@ -1825,10 +1846,7 @@ function openQuestionSheet(q, now) {
             inp?.click();
           } })));
   // 손잡이를 잡고 아래로 내리면 닫힘
-  let y0 = null;
-  sheet.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
-  sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; const dy = Math.max(0, e.touches[0].clientY - y0); sheet.style.transform = `translateY(${dy}px)`; }, { passive: true });
-  sheet.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 80) close(); else sheet.style.transform = ""; });
+  dragClose(sheet, close);
   document.body.append(back, sheet);
 }
 
