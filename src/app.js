@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.37";
+const VERSION = "0.38";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -35,6 +35,7 @@ function h(tag, attrs = {}, ...kids) {
 }
 const unit = (cls) => h("span", { class: cls, text: "원" });
 const ICON = {
+  close: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   undo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h11a5 5 0 0 1 0 10H8"/><path d="M8 5 4 9l4 4"/></svg>',
   grip: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A8883" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   back: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#1C1C1E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
@@ -65,16 +66,44 @@ function toast(message) {
 }
 
 // 팝업: buttons = [{ label, primary, value }] → 누른 value를 돌려줌
-function ask(title, body, buttons) {
+// 창(아래 창·묻는 창)이 떠 있는 동안 뒤 화면은 스크롤되지 않게 잠금. 닫으면 보던 자리 그대로 (Tae 2026.12.23 수, 공통 규칙 26)
+let lockCount = 0, lockY = 0;
+function lockScroll() {
+  if (lockCount++ > 0) return;
+  lockY = window.scrollY;
+  Object.assign(document.body.style, { position: "fixed", top: `-${lockY}px`, left: "0", right: "0", width: "100%" });
+}
+function unlockScroll() {
+  if (lockCount === 0 || --lockCount > 0) return;
+  Object.assign(document.body.style, { position: "", top: "", left: "", right: "", width: "" });
+  window.scrollTo(0, lockY);
+}
+function ask(title, body, buttons, withX = false) {
   return new Promise((resolve) => {
-    const close = (v) => { back.remove(); resolve(v); };
+    const close = (v) => { back.remove(); unlockScroll(); resolve(v); };
     const back = h("div", { class: "backdrop", role: "dialog", "aria-modal": "true" },
-      h("div", { class: "dialog" },
+      h("div", { class: "dialog" + (withX ? " with-x" : "") },
+        withX ? h("button", { class: "sheet-x", "aria-label": "닫기", html: ICON.close, onclick: () => close(false) }) : null,
         h("h2", { text: title }),
         body ? h("p", { text: body }) : null,
         h("div", { class: "btns" }, buttons.map((b) => h("button", { class: b.danger ? "danger" : b.primary ? "primary" : "", text: b.label, onclick: () => close(b.value) })))));
+    lockScroll();
     document.body.append(back);
   });
+}
+
+// 저장하지 않은 값이 있을 때 나가기 전 묻기 (뒤로 버튼·밀어서 뒤로 같음, Tae 2026.12.22 화): "save" | "leave" | false
+function askUnsaved() {
+  return ask("저장하지 않은 값이 있어요.", "저장하고 나갈까요?", [{ label: "저장 안 함", value: "leave" }, { label: "저장", value: "save", primary: true }], true); // 취소는 오른쪽 위 ✕ (Tae 2026.12.22 화)
+}
+// 매달 입력에서 실제로 바뀐 값이 있는지 (적었다가 지웠거나 같은 금액을 다시 적은 건 바뀐 것 아님)
+function monthlyChanged() {
+  for (const g of buildRows(state, monthly.month, monthly.edits)) for (const k of g.kinds) for (const r of k.rows) {
+    if (r.shown.source === "typed" && (r.shown.invalid || !r.entered || r.shown.value !== r.savedValue)) return true;
+    const e = monthly.edits[r.asset.id];
+    if (e?.ptext) { const n = parseAmountText(e.ptext), p = principalAt(r.asset, monthly.month); if (n === null || !p || p.carried || p.value !== n) return true; }
+  }
+  return false;
 }
 
 // ---------- 하단 탭 화면 ----------
@@ -129,7 +158,7 @@ function homeScreen() {
     const up = ch.diff > 0, down = ch.diff < 0;
     const pct = ch.pctTenths === null ? "" : ` · ${(Math.abs(ch.pctTenths) / 10).toFixed(1)}%`;
     const txt = hideAmounts ? "\u00A0" : ch.diff === 0 ? `0원${pct}` : `${up ? "▲" : "▼"} ${won(Math.abs(ch.diff))}원${pct}`;
-    changeLine = h("div", { class: "home-change" }, hideAmounts ? null : h("span", { class: "lb", text: "저번 달보다\u00A0 " }), h("span", { class: "v" + (up ? " up" : down ? " down" : ""), text: txt }));
+    changeLine = h("div", { class: "home-change" }, hideAmounts ? null : h("span", { class: "lb", text: `${prevName(now)}보다\u00A0 ` }), h("span", { class: "v" + (up ? " up" : down ? " down" : ""), text: txt }));
   }
   const parts = [["생활", t.life, "var(--ink)"], ["노후", t.retire, "var(--brass)"]];
   const barTotal = Math.max(0, t.life) + Math.max(0, t.retire);
@@ -137,6 +166,7 @@ function homeScreen() {
     h("div", { class: "home-label" }, h("span", { text: "순자산" }), h("span", { text: monthDot(now) })),
     h("div", { class: "home-num" }, wonNode(t.net), h("small", { text: " 원" })),
     changeLine,
+    !state.settings?.showDebt && state.assets.some((a) => !a.closedMonth && state.kinds.find((k) => k.id === a.kindId)?.group === "debt") ? h("div", { class: "home-debt-note", text: "숨긴 부채는 순자산에 넣지 않았어요." }) : null, // Tae 2026.12.22 화
     h("div", { class: "home-rule" }),
     homeChart(now),
     h("div", { class: "range" }, [[6, "6개월"], [12, "1년"], [0, "전체"]].map(([v, l]) =>
@@ -219,13 +249,20 @@ function homeChart(now) {
     tip.style.left = `${Math.min(Math.max(0, px - tw / 2), rect.width - tw)}px`;
   };
   const end = () => { clearTimeout(timer); active = false; guide.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.classList.add("hidden"); };
-  wrap.addEventListener("touchstart", (e) => { const x = e.touches[0].clientX; timer = setTimeout(() => { active = true; pick(x); }, 300); }, { passive: true });
-  wrap.addEventListener("touchmove", (e) => { if (active) { e.preventDefault(); pick(e.touches[0].clientX); } else clearTimeout(timer); }, { passive: false });
-  wrap.addEventListener("touchend", end); wrap.addEventListener("touchcancel", end);
-  wrap.addEventListener("mousedown", (e) => { active = true; pick(e.clientX); });
-  wrap.addEventListener("mousemove", (e) => { if (active) pick(e.clientX); });
+  // 누르는 영역: 그래프 위아래로 넓힘(.home-chart 전체), 손가락이 조금(12) 움직여도 길게 누르기로 봄 (Tae 2026.12.22 화)
+  let t0 = null;
+  const area = h("div", { class: "home-chart" }, wrap);
+  area.addEventListener("touchstart", (e) => { const x = e.touches[0].clientX; t0 = { x, y: e.touches[0].clientY }; timer = setTimeout(() => { active = true; pick(x); }, 250); }, { passive: true });
+  area.addEventListener("touchmove", (e) => {
+    const t = e.touches[0];
+    if (active) { e.preventDefault(); pick(t.clientX); }
+    else if (t0 && Math.hypot(t.clientX - t0.x, t.clientY - t0.y) > 12) clearTimeout(timer);
+  }, { passive: false });
+  area.addEventListener("touchend", end); area.addEventListener("touchcancel", end);
+  area.addEventListener("mousedown", (e) => { active = true; pick(e.clientX); });
+  area.addEventListener("mousemove", (e) => { if (active) pick(e.clientX); });
   window.addEventListener("mouseup", () => { if (active) end(); });
-  return h("div", { class: "home-chart" }, wrap);
+  return area;
 }
 
 function placeholder(title) {
@@ -289,7 +326,7 @@ function openDatePicker(value, max, done) {
       })));
     }
   body.append(h("div", { class: "cal-foot" },
-      h("button", { class: "text-btn", text: "지우기", onclick: () => { close(); done(null); } }),
+      h("button", { class: "text-btn", text: "삭제", onclick: () => { close(); done(null); } }),
       h("button", { class: "text-btn", text: "오늘", onclick: () => { if (max && today > max) return; close(); done(today); } })));
   }
   // 좌우로 밀면 이전·다음 달 (공통 규칙 34번)
@@ -367,7 +404,7 @@ function settingsScreen() {
       srow("백업 파일 만들기", st.lastBackup ? `마지막 백업 ${dateKo(st.lastBackup)}` : null, undefined, { onclick: exportBackup }),
       srow("백업 불러오기", null, undefined, { onclick: openImport }),
       hasBefore ? srow("불러오기 전으로 되돌리기", null, undefined, { onclick: undoRestore }) : null,
-      srow("모든 기록 지우기", null, null, { onclick: clearAll, danger: true }),
+      srow("모든 기록 삭제", null, null, { onclick: clearAll, danger: true }),
     ]),
     h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
     sgroup("05", "앱", [
@@ -411,11 +448,15 @@ function download(name, text, type) {
 }
 
 // 아래에서 올라오는 창 (손잡이를 잡고 내리면 닫힘)
-function openSheet(children, onClose) {
+// strict: 바깥을 누르거나 아래로 끌어도 안 닫히고 오른쪽 위 ✕로만 닫힘 (만기 알림처럼 꼭 답해야 하는 창, Tae 2026.12.22 화)
+function openSheet(children, onClose, strict = false) {
   let closed = false;
-  const close = () => { if (closed) return; closed = true; back.remove(); sheet.remove(); onClose?.(); };
-  const back = h("div", { class: "sheet-back", onclick: () => close() });
-  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, h("div", { class: "handle" }), children(close));
+  const close = () => { if (closed) return; closed = true; back.remove(); sheet.remove(); unlockScroll(); onClose?.(); };
+  lockScroll();
+  const back = h("div", { class: "sheet-back", onclick: () => { if (!strict) close(); } });
+  const sheet = h("div", { class: "sheet" + (strict ? " strict" : ""), role: "dialog", "aria-modal": "true" },
+    strict ? h("button", { class: "sheet-x", "aria-label": "닫기", html: ICON.close, onclick: () => close() }) : h("div", { class: "handle" }), children(close));
+  if (strict) { document.body.append(back, sheet); return close; }
   let y0 = null;
   sheet.addEventListener("touchstart", (e) => { if (e.target.closest("textarea")) return; y0 = e.touches[0].clientY; }, { passive: true });
   sheet.addEventListener("touchmove", (e) => { if (y0 === null) return; sheet.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
@@ -462,9 +503,9 @@ const READ_ERR = {
   tooLarge: "파일이 너무 커요. 보아스 백업 파일인지 확인해 주세요.",
   notJson: "백업 파일을 읽지 못했어요.",
   notBoaz: "보아스 백업 파일이 아니에요.",
-  newerFormat: "더 새 버전의 보아스에서 만든 파일이에요. 앱을 새로 고친 뒤 다시 불러와 주세요.",
+  newerFormat: "새 버전의 보아스 파일이에요. 앱을 새로 고친 뒤 불러와 주세요.",
   brokenData: "파일 안의 기록이 깨져 있어요. 다른 백업 파일을 선택해 주세요.",
-  checkMismatch: "파일 안의 합계가 맞지 않아요. 고쳐졌거나 깨진 파일이라 불러오지 않았어요.",
+  checkMismatch: "합계가 맞지 않는 파일이라 불러오지 않았어요.",
 };
 
 function openImport() {
@@ -522,12 +563,12 @@ async function undoRestore() {
 }
 
 async function clearAll() {
-  const ok = await ask("모든 기록을 지울까요?", "자산과 금액 기록이 모두 지워지고, 되돌릴 수 없어요. 설정은 그대로 남아요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
+  const ok = await ask("모든 기록을 삭제할까요?", "자산과 금액 기록이 모두 삭제되고, 되돌릴 수 없어요. 설정은 그대로 남아요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
   if (!ok) return;
   const next = { ...emptyState(), settings: { ...emptyState().settings, ...(state.settings || {}) } };
   try { saveState(next, storage); state = next; storage.removeItem(KEEP_BEFORE); }
-  catch { ask("지우지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
-  render(); toast("모든 기록을 지웠어요.");
+  catch { ask("삭제하지 못했어요.", "지금 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
+  render(); toast("모든 기록을 삭제했어요.");
 }
 
 function openLicenses() {
@@ -560,8 +601,8 @@ async function checkBackupNag() {
 const eunNeun = (w) => (iGa(w) === "이" ? "은" : "는");
 const eulReul = (w) => (iGa(w) === "이" ? "을" : "를"); // 받침 있으면 을, 없으면 를
 function amountRow(label, initial) {
-  const kor = h("div", { class: "kor", text: korOf(initial) });
-  const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": label, value: initial, maxlength: 17,
+  const kor = h("div", { class: "kor kw", text: korOf(initial) });
+  const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": label, value: initial, placeholder: "0", maxlength: 17,
     oninput: (e) => { e.target.value = groupDigits(e.target.value); kor.textContent = korOf(e.target.value); } });
   return { input, el: h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: label }), h("div", { class: "field" }, input, unit("u18"))), kor) };
 }
@@ -575,8 +616,9 @@ function principalInterest(curText, totalLabel) {
   p.input.addEventListener("input", draw); i.input.addEventListener("input", draw); draw();
   return { els: [p.el, i.el, sum], read };
 }
-function sheetDone(build) {
-  return new Promise((resolve) => { let result = null; openSheet((close) => build((v) => { result = v; close(); }), () => resolve(result)); });
+const strictSheet = (build) => sheetDone(build, true); // 만기 알림 창들
+function sheetDone(build, strict = false) {
+  return new Promise((resolve) => { let result = null; openSheet((close) => build((v) => { result = v; close(); }), () => resolve(result), strict); });
 }
 async function checkMaturities() {
   if (demo) return;
@@ -593,7 +635,7 @@ async function maturityFlow(a, today, month) {
   const kind = state.kinds.find((k) => k.id === a.kindId);
   const cur = value(a, month);
   const curText = cur ? groupDigits(String(cur.value)) : "";
-  const pick = await sheetDone((done) => [
+  const pick = await strictSheet((done) => [
     h("div", { class: "meta", text: `만기일 ${dateKo(a.maturity)} · ${kind.name}` }),
     h("div", { class: "q" }, `${a.name}${iGa(a.name)} 만기되었어요.`, h("br"), "만기 금액은 어떻게 처리했나요?"),
     h("button", { class: "choice", onclick: () => done("receive") },
@@ -617,7 +659,7 @@ async function maturityFlow(a, today, month) {
     const drawList = () => list.replaceChildren(...banks.map((b) => h("button", { class: "bank-opt" + (b.id === sel ? " on" : ""), "aria-pressed": String(b.id === sel), onclick: () => { sel = b.id; drawList(); } },
       h("span", { class: "nm", text: b.name }), h("span", { class: "ck", text: b.id === sel ? "✓" : "" }))));
     drawList();
-    await sheetDone((done) => [
+    await strictSheet((done) => [
       h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
       h("div", { class: "q", text: "어느 통장으로 받았나요?" }),
       list, ...amt.els, err,
@@ -637,7 +679,7 @@ async function maturityFlow(a, today, month) {
     const dateRow = h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "새 만기일" }),
       h("div", { class: "field" }, shown, h("button", { class: "date-btn", "aria-label": "새 만기일", onclick: () => openDatePicker(newDate || null, null, (v) => { newDate = v || ""; shown.textContent = v ? dateNoDay(v) : "선택"; shown.classList.toggle("ph", !v); }) }))));
     const err = h("p", { class: "err hidden" });
-    await sheetDone((done) => [
+    await strictSheet((done) => [
       h("div", { class: "meta", text: `${a.name} · 만기일 ${dateKo(a.maturity)}` }),
       h("div", { class: "q", text: "재예치한 금액과 새 만기일" }),
       ...amt.els, dateRow, err,
@@ -693,7 +735,7 @@ function monthlyScreen() {
       h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveMonthly }),
       h("label", { class: "month-pick" }, monthDot(month), h("span", { class: "chev", html: ICON.chev }), select)),
     h("div", { class: "title", text: `${monthName(month)} 입력` }),
-    h("div", { class: "desc" }, "총액은 지금 금액을, 증감은 저번 달보다 늘거나 줄어든 만큼을 넣어요. 비워 두면 저번 달 금액을 이어 써요. 매달 같은 날 잔액을 적으면 변화가 정확해요.",
+    h("div", { class: "desc" }, `비워 둔 자산은 ${prevName(month)} 금액을 이어 써요. `, // 짧게 (Tae 2026.12.22 화)
       h("button", { class: "desc-link", text: "알림 설정 ›", onclick: () => { monthly = null; tab = "settings"; render(); } })),
     groups.length === 0 ? h("div", { class: "empty", text: "이 달에 기록할 자산이 없어요. 자산을 먼저 추가해 주세요." }) : null,
     groups.map((g, gi) => h("section", { class: "group" },
@@ -711,7 +753,7 @@ function monthlyScreen() {
         ];
       }))),
     h("div", { class: "save-wrap" },
-      h("button", { class: "big-btn", disabled: !dirty, onclick: saveMonthly }, h("span", { text: "저장하기" }), h("span", { class: "arrow", text: "→" }))));
+      h("button", { class: "big-btn", disabled: !dirty, onclick: saveMonthly }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" }))));
 }
 
 // 외화 통장 줄 (명세 8-7, ver 0.08): 통화마다 외화 금액과 환율. 원화 합계를 총액으로 넣음
@@ -730,11 +772,12 @@ function fxAssetRow(r) {
     else e.text = entry === null ? "?" : groupDigits(String(fxWon(entry)));
     refreshTotals();
   };
-  const block = fxBlock(e.rows, { amounts: true, editCurrencies: false, fetch: month === thisMonth() && !saved, placeholders, onChange: sync });
+  const block = fxBlock(e.rows, { amounts: true, editCurrencies: false, fetch: month === thisMonth() && !saved, placeholders, onChange: sync, addCurrency: pickCurrency });
   const node = h("div", { class: "asset" },
     h("div", { class: "asset-top" }, h("span", { class: "asset-name" }, a.name, a.excluded === true ? h("small", { class: "ex-tag", text: "순자산 제외" }) : null)),
     block,
-    r.prevValue === null ? null : h("div", { class: "sub" }, `저번 달 ${won(r.prevValue)}`, unit("u12")));
+    r.prevValue === null ? null : h("div", { class: "sub" }, `${prevName(monthly.month)} ${won(r.prevValue)}`, unit("u12")),
+    block.addEl);
   return node;
 }
 
@@ -742,7 +785,7 @@ function assetRow(r) {
   if (r.kind.template === "fx" && Array.isArray(r.asset.currencies)) return fxAssetRow(r);
   const e = monthly.edits[r.asset.id] || {};
   const mode = r.mode;
-  const setEdit = (patch) => { monthly.edits[r.asset.id] = { mode, sign: "+", ...e, ...(monthly.edits[r.asset.id] || {}), ...patch }; }; // 지금 값 위에 합침 (적은 금액이 +/− 누를 때 지워지던 것 고침)
+  const setEdit = (patch) => { monthly.edits[r.asset.id] = { mode, sign: "+", ...e, ...(monthly.edits[r.asset.id] || {}), ...patch }; }; // 지금 값 위에 합침 (그린 뒤 적은 금액이 +/− 누를 때 지워지던 것 고침)
   const placeholder = mode === "delta" ? "0" : r.shown.source === "carried" ? won(r.shown.value) : "";
   const value = e.text !== undefined ? e.text : mode === "total" && r.entered ? groupDigits(r.savedValue) : "";
   const input = h("input", {
@@ -757,11 +800,11 @@ function assetRow(r) {
       refreshTotals();
     },
   });
-  const kor = h("div", { class: "kor", text: korOf(value, mode === "delta" && e.sign === "-") });
+  const kor = h("div", { class: "kor kw", text: korOf(value, mode === "delta" && e.sign === "-") });
   if (r.savedValue !== null && r.savedValue < 0 && mode === "total" && e.text === undefined && r.entered) input.value = `-${groupDigits(-r.savedValue)}`;
-  const prevLine = r.prevValue === null ? null : h("div", { class: "sub" }, `저번 달 ${won(r.prevValue)}`, unit("u12"));
+  const prevLine = r.prevValue === null ? null : h("div", { class: "sub" }, `${prevName(monthly.month)} ${won(r.prevValue)}`, unit("u12"));
   const typedOk = r.shown.source === "typed" && !r.shown.invalid;
-  const nowLine = mode === "delta" ? h("div", { class: "sub now-line" + (typedOk ? "" : " hidden"), "data-asset": r.asset.id }, `이번 달 ${typedOk ? won(r.shown.value) : ""}`, unit("u12")) : null;
+  const nowLine = mode === "delta" ? h("div", { class: "sub now-line" + (typedOk ? "" : " hidden"), "data-asset": r.asset.id }, `${monthName(monthly.month)} ${typedOk ? won(r.shown.value) : ""}`, unit("u12")) : null;
   return h("div", { class: "asset" },
     h("div", { class: "asset-top" },
       h("span", { class: "asset-name" }, r.asset.name, r.asset.excluded === true ? h("small", { class: "ex-tag", text: "순자산 제외" }) : null),
@@ -783,7 +826,7 @@ function principalRow(r) {
   const p = principalAt(r.asset, monthly.month);
   const placeholder = p && p.carried ? won(p.value) : "";
   const val = e.ptext !== undefined ? e.ptext : p && !p.carried ? groupDigits(String(p.value)) : "";
-  const kor = h("div", { class: "kor", text: korOf(val) });
+  const kor = h("div", { class: "kor kw", text: korOf(val) });
   const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": `${r.asset.name} 원금`, placeholder, value: val, maxlength: 17,
     oninput: (ev) => { const g = groupDigits(ev.target.value); ev.target.value = g; monthly.edits[r.asset.id] = { mode: r.mode, sign: "+", ...(monthly.edits[r.asset.id] || {}), ptext: g }; kor.textContent = korOf(g); refreshTotals(); } });
   return h("div", { class: "prow" }, h("div", { class: "entry" }, h("span", { class: "plb", text: "원금" }), h("div", { class: "field" }, input, unit("u18"))), kor);
@@ -794,7 +837,7 @@ function korOf(text, minus) {
   const v = parseAmountText(String(text || "").replace(/^[-−]/, ""));
   if (v === null || v === 0) return "";
   const neg = minus || /^[-−]/.test(String(text));
-  return koreanWon(neg ? -v : v);
+  return koreanWon(neg ? -v : v).replace(/원$/, ""); // '원'은 CSS(.kw::after)로 붙여 입력 칸의 숫자 끝·'원' 자리에 맞춤 (Tae 2026.12.22 화)
 }
 
 // 입력할 때마다 합계만 다시 그림 (입력 칸은 그대로 두어 키보드가 닫히지 않게)
@@ -813,7 +856,7 @@ function refreshTotals() {
         if (!line) continue;
         const ok = r.shown.source === "typed" && !r.shown.invalid;
         line.classList.toggle("hidden", !ok);
-        line.firstChild.textContent = `이번 달 ${ok ? won(r.shown.value) : ""}`;
+        line.firstChild.textContent = `${monthName(monthly.month)} ${ok ? won(r.shown.value) : ""}`;
       }
     }
   });
@@ -822,10 +865,10 @@ function refreshTotals() {
 }
 
 async function leaveMonthly() {
-  const dirty = Object.values(monthly.edits).some(isDirtyEdit);
-  if (dirty) {
-    const ok = await ask("저장하지 않고 나갈까요?", "적은 금액은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
-    if (!ok) return;
+  if (monthlyChanged()) {
+    const r = await askUnsaved();
+    if (!r) return;
+    if (r === "save") { await saveMonthly(); return; } // 저장이 끝나면 saveMonthly가 화면을 닫음 (0 확인 등에서 멈추면 그대로)
   }
   monthly = null;
   render();
@@ -843,6 +886,17 @@ function withFx(changes, month, edits) {
   });
 }
 
+// 매달 입력에서 더한 통화 중 금액을 적은 것만 통장 통화 목록 끝에 더함
+function withAddedCurrencies(st, edits) {
+  let changed = false;
+  const assets = st.assets.map((a) => {
+    const add = (edits[a.id]?.rows || []).filter((r) => r.added && r.amt && !a.currencies?.includes(r.currency)).map((r) => r.currency);
+    if (!add.length) return a;
+    changed = true;
+    return { ...a, currencies: [...a.currencies, ...add] };
+  });
+  return changed ? { ...st, assets } : st;
+}
 async function saveMonthly() {
   const { month, edits } = monthly;
   const confirmed = {};
@@ -852,7 +906,7 @@ async function saveMonthly() {
     const issue = plan.issues[0] || pplan.issues[0];
     if (!issue) {
       try {
-        const next = applyPrincipal(applyChanges(state, month, withFx(plan.changes, month, edits)), month, pplan.changes);
+        const next = applyPrincipal(applyChanges(withAddedCurrencies(state, edits), month, withFx(plan.changes, month, edits)), month, pplan.changes);
         saveState(next, storage);
         state = next;
       } catch {
@@ -893,10 +947,7 @@ function visibleGroups() { return state.settings?.showDebt ? ["life", "retire", 
 // state.goals[0] 하나만 씀: { kind: "net" | "period", target, start?, title? }
 function goalTitle(g) {
   if (g.title) return g.title;
-  if (g.kind === "net") return "순자산 목표";
-  if (!g.end) return g.start.endsWith("-01") ? `${g.start.slice(0, 4)}년 저축 목표` : `${monthDot(g.start)}부터 저축 목표`;
-  if (g.start.endsWith("-01") && g.end === `${g.start.slice(0, 4)}-12`) return `${g.start.slice(0, 4)}년 저축 목표`;
-  return `${monthDot(g.start)}~${monthDot(g.end)} 저축 목표`;
+  return g.kind === "net" ? "순자산 목표" : "저축 목표"; // 이름을 비우면 종류 이름 그대로 (기간은 목표 줄의 '○개월 남음'으로, Tae 2026.12.22 화)
 }
 function goalBlock(now) {
   const g = (state.goals || [])[0];
@@ -926,7 +977,7 @@ function openGoalSheet(g) {
   for (let i = base + 12; i >= base - 36; i--) months.push(monthString(i));
   const paint = () => {
     const kindBtns = h("div", { class: "modes goal-kind", role: "radiogroup", "aria-label": "목표 종류" },
-      [["net", "순자산 목표"], ["period", "기간 안에 모으기"]].map(([k, label]) => h("button", { class: f.kind === k ? "on" : "", role: "radio", "aria-checked": String(f.kind === k), text: label,
+      [["net", "순자산 목표"], ["period", "기간 내 모으기"]].map(([k, label]) => h("button", { class: f.kind === k ? "on" : "", role: "radio", "aria-checked": String(f.kind === k), text: label,
         onclick: () => { f.kind = k; paint(); } })));
     const amt = amountRow("목표 금액", f.target);
     amt.input.addEventListener("input", () => { f.target = amt.input.value; err.classList.add("hidden"); });
@@ -942,7 +993,7 @@ function openGoalSheet(g) {
     };
     const ends = []; for (let i = monthIndex(f.start); i <= monthIndex(f.start) + 120; i++) ends.push(monthString(i));
     const startRow = f.kind !== "period" ? null : [monthSel("시작 달", "start", months), monthSel("끝 달", "end", ends)];
-    const title = h("input", { type: "text", autocomplete: "off", maxlength: 30, class: "txt", "aria-label": "목표 이름", placeholder: "비워 두면 자동", value: f.title, oninput: (e) => { f.title = e.target.value; } });
+    const title = h("input", { type: "text", autocomplete: "off", maxlength: 30, class: "txt", "aria-label": "목표 이름", placeholder: goalTitle({ ...f, title: "" }), value: f.title, oninput: (e) => { f.title = e.target.value; } });
     body.replaceChildren(...[kindBtns, h("p", { class: "goal-help", text: help[f.kind] }), amt.el, startRow,
       h("div", { class: "frow" }, h("div", { class: "line" }, h("span", { class: "lb", text: "이름" }), h("div", { class: "field" }, title)))].flat().filter(Boolean));
   };
@@ -958,10 +1009,10 @@ function openGoalSheet(g) {
       try { commitState({ ...state, goals: [goal] }, g ? "저축 목표를 수정했어요." : "저축 목표를 정했어요."); done(true); window.scrollTo(0, 0); } // 저장 뒤 자산 화면 맨 위 (Tae 2026.12.22 화)
       catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
-    g ? h("button", { class: "text-btn danger center", text: "목표 지우기", onclick: async () => {
+    g ? h("button", { class: "text-btn danger center", text: "삭제", onclick: async () => {
       done(false);
-      const ok = await ask("저축 목표를 지울까요?", "자산 기록은 그대로예요.", [{ label: "취소", value: false }, { label: "지우기", value: true, danger: true }]);
-      if (ok) { commitState({ ...state, goals: [] }, "저축 목표를 지웠어요."); window.scrollTo(0, 0); }
+      const ok = await ask("저축 목표를 삭제할까요?", "자산 기록은 그대로예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
+      if (ok) { commitState({ ...state, goals: [] }, "저축 목표를 삭제했어요."); window.scrollTo(0, 0); }
     } }) : null,
   ]);
 }
@@ -1024,7 +1075,7 @@ function backToList() { detail = null; render(); window.scrollTo(0, listScroll);
 // 한 달 기록 삭제 (확인 창 뒤). 삭제하면 그 달은 저번 달 금액을 이어 씀. 시작 달은 삭제하지 않음
 async function deleteMonthRecord(a, m) {
   if (m === a.startMonth || !a.records || !(m in a.records)) return;
-  const ok = await ask(`${monthName(m)} 기록을 삭제할까요?`, "삭제하면 이 달은 저번 달 금액을 이어 써요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
+  const ok = await ask(`${monthName(m)} 기록을 삭제할까요?`, `삭제하면 ${monthName(m)}은 ${prevName(m)} 금액을 이어 써요.`, [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
   if (!ok) return;
   try {
     const { [m]: _, ...rest } = a.records;
@@ -1063,19 +1114,20 @@ async function openFxMonthEdit(a, m) {
   });
   const err = h("p", { class: "err hidden" });
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
-  const block = fxBlock(rows, { amounts: true, editCurrencies: false, fetch: m === thisMonth(), onChange: () => err.classList.add("hidden") });
+  const block = fxBlock(rows, { amounts: true, editCurrencies: false, fetch: m === thisMonth(), onChange: () => err.classList.add("hidden"), addCurrency: pickCurrency });
   const pv = value(a, prevMonth(m));
   const v = value(a, m);
   const canClear = v && !v.carried && m !== a.startMonth;
   await sheetDone((done) => [
-    h("div", { class: "meta", text: `${a.name} · ${monthDot(m)}` }),
+    pv ? h("div", { class: "meta", text: `${prevName(m)} 금액 ${won(pv.value)}원` }) : null,
     h("div", { class: "q", text: `${monthName(m)} 금액 고치기` }),
     block,
-    pv ? h("div", { class: "kor", text: `저번 달 ${won(pv.value)}원` }) : null,
+    block.addEl, // '+ 통화 더하기' (Tae 2026.12.23 수: 달 금액 고치기에서도)
     err,
     h("button", { class: "big-btn", onclick: async () => {
-      if (rows.some((r) => !r.amt || !r.rate)) return fail("통화마다 외화 금액과 환율을 넣어 주세요.");
-      const entry = fxEntryOf(rows);
+      const use = rows.filter((r) => !(r.added && !r.amt)); // 더했다가 비워 둔 통화는 빼고
+      if (use.some((r) => !r.amt || !r.rate)) return fail("통화마다 외화 금액과 환율을 넣어 주세요.");
+      const entry = fxEntryOf(use);
       if (!entry) return fail("외화 금액과 환율을 숫자로 넣어 주세요.");
       const w = fxWon(entry);
       if (checkAmount(w, false)) return fail("1조 원보다 작은 금액만 넣을 수 있어요.");
@@ -1086,13 +1138,16 @@ async function openFxMonthEdit(a, m) {
           const go = await ask(a.name, z.kind === "zeroMore" ? "0을 하나 더 넣지 않았는지 확인해 주세요." : "0을 빠뜨리지 않았는지 확인해 주세요.", [{ label: "수정", value: false }, { label: "저장", value: true, primary: true }]);
           if (!go) return;
         }
-        const next = applyChanges(state, m, [{ assetId: a.id, value: w, fx: entry }]);
+        const next = applyChanges(withAddedCurrencies(state, { [a.id]: { rows } }), m, [{ assetId: a.id, value: w, fx: entry }]);
         commitState(next, `${monthName(m)} 금액을 수정했어요.`); done(true);
       } catch { fail("저장하지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "저장" }), h("span", { class: "arrow", text: "→" })),
     canClear ? h("button", { class: "text-btn danger center", text: "이 달 기록 삭제", onclick: () => { done(false); deleteMonthRecord(a, m); } }) : null,
   ]);
 }
+
+// 저번 달 대신 달 이름 (Tae 2026.12.22 화: '저번 달' 말고 숫자로). 해가 바뀌면 연도도
+function prevName(m) { const p = prevMonth(m); return p.slice(0, 4) === m.slice(0, 4) ? monthName(p) : `${p.slice(0, 4)}년 ${monthName(p)}`; }
 
 async function openMonthEdit(a, m) {
   if (Array.isArray(a.currencies)) return openFxMonthEdit(a, m);
@@ -1102,7 +1157,7 @@ async function openMonthEdit(a, m) {
   const amt = amountRow(`${monthName(m)} 금액`, entered ? groupDigits(String(v.value)) : "");
   // 이 창은 총액만 고침. 증감으로 생각하기 쉽게 저번 달 금액을 칸 아래에 보여 줌
   const pv = value(a, prevMonth(m));
-  if (pv) amt.el.append(h("div", { class: "kor", text: `저번 달 ${won(pv.value)}원` }));
+  // 저번 달 금액은 맨 위 회색 줄에 (칸 아래 글은 한 줄로, Tae 2026.12.22 화)
   if (!entered && v) amt.input.placeholder = won(v.value);
   const hasP = PRINCIPAL_TEMPLATES.has(kind.template);
   const p = hasP ? principalAt(a, m) : null;
@@ -1112,7 +1167,7 @@ async function openMonthEdit(a, m) {
   const fail = (msg) => { err.textContent = msg; err.classList.remove("hidden"); };
   const canClear = entered && m !== a.startMonth;
   await sheetDone((done) => [
-    h("div", { class: "meta", text: `${a.name} · ${monthDot(m)}` }),
+    pv ? h("div", { class: "meta", text: `${prevName(m)} 금액 ${won(pv.value)}원` }) : null, // 맨 위 회색 줄은 저번 달 금액 하나만 (Tae 2026.12.22 화)
     h("div", { class: "q", text: `${monthName(m)} 금액 고치기` }),
     amt.el, prow ? prow.el : null, err,
     h("button", { class: "big-btn", onclick: async () => {
@@ -1179,7 +1234,7 @@ function detailScreen() {
   if (cur && prev && !newHere && !hideAmounts) {
     const diff = cur.value - prev.value;
     const pct = prev.value === 0 ? "" : ` · ${(Math.abs(roundTenths(diff, Math.abs(prev.value))) / 10).toFixed(1)}%`;
-    changeLine = h("div", { class: "home-change" }, h("span", { class: "lb", text: "저번 달보다\u00A0 " }),
+    changeLine = h("div", { class: "home-change" }, h("span", { class: "lb", text: `${prevName(now)}보다\u00A0 ` }),
       h("span", { class: "v" + (diff > 0 ? " up" : diff < 0 ? " down" : ""), text: diff === 0 ? `0원${pct}` : `${diff > 0 ? "▲" : "▼"} ${won(Math.abs(diff))}원${pct}` }));
   }
   // 달별 기록: 이번 달부터 시작 달까지. 적은 달은 먹색, 이어 쓴 달·채운 달은 회색
@@ -1320,7 +1375,7 @@ function kindScreen() {
       if (!kinds.length) return null;
       return h("section", { class: "group" },
         h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
-        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: k.template === "isa" ? { name: ISA_DEFAULT_NAME } : k.id === "k-irp" ? { name: "IRP" } : k.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: (k.template === "isa" || k.id === "k-irp") && !state.assets.some((x) => x.kindId === k.id && !x.closedMonth && x.name.trim() === (k.template === "isa" ? ISA_DEFAULT_NAME : "IRP")) ? { name: k.template === "isa" ? ISA_DEFAULT_NAME : "IRP" } : k.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
@@ -1365,18 +1420,19 @@ async function fillRate(row, done) {
   else {
     row.ref = r.rate4;
     if (row.rateAuto || !row.rate) { row.rate = rateText(r.rate4); row.rateAuto = true; }
-    row.note = `유럽중앙은행 기준 ${r.date.replace(/-/g, ".")} 환율이에요. 다르면 고쳐 주세요.`;
+    row.note = `한국은행 매매기준율 (${r.date.replace(/-/g, ".")})이에요.`;
   }
   done(row);
 }
 // opt: { amounts, editCurrencies, fetch, amtLabel, placeholders: { USD: "1,000.00" }, onChange }
 function fxBlock(rows, opt) {
   const box = h("div", { class: "fx-block" });
-  const totalEl = h("div", { class: "kor fx-total" });
+  const totalV = h("span", { class: "v" });
+  const totalEl = h("div", { class: "sum-line fx-total hidden" }, h("span", { class: "lb", text: "원화 합계" }), totalV); // '받은 금액' 합계 줄과 같은 모양 (Tae 2026.12.22 화)
   const upd = () => {
     for (const row of rows) if (row.els) {
       const w = rowWon(row);
-      row.els.won.textContent = opt.amounts && w !== null && row.currency !== "KRW" ? `원화 ${won(w)}원` : "";
+      row.els.won.textContent = opt.amounts && w !== null && row.currency !== "KRW" ? `원화 ${won(w)}` : ""; // '원'은 다른 작은 금액 줄처럼 ::after로 (띄움 같게)
       // 적은 환율이 오늘 환율과 20% 넘게 다르면 알림 (원화 금액을 환율 칸에 적는 실수 막기, Tae 2026.12.21 월)
       const r4 = parseDecimal(row.rate || "", 4);
       const off = row.currency !== "KRW" && row.ref && r4 && Math.abs(r4 - row.ref) * 5 > row.ref;
@@ -1387,8 +1443,10 @@ function fxBlock(rows, opt) {
       if (row.undoEl) row.undoEl.classList.toggle("same", !row.ref || r4 === row.ref);
     }
     const ws = rows.map((row) => rowWon(row.amt ? row : { ...row, amt: opt.placeholders?.[row.currency] || "" })); // 비운 칸은 저번 금액을 이어 씀
-    totalEl.textContent = opt.amounts && rows.length > 1 && ws.every((w) => w !== null) ? `원화 합계 ${won(ws.reduce((s, w) => s + w, 0))}원` : "";
-    box.classList.toggle("has-total", !!totalEl.textContent); // 합계가 있으면 바로 위 얇은 선은 빼고 두꺼운 선 하나만
+    const showTotal = opt.amounts && rows.length > 1 && ws.every((w) => w !== null);
+    totalV.replaceChildren(showTotal ? won(ws.reduce((s, w) => s + w, 0)) : "", showTotal ? unit("u18") : "");
+    totalEl.classList.toggle("hidden", !showTotal);
+    box.classList.toggle("has-total", showTotal); // 합계가 있으면 바로 위 얇은 선은 빼고 두꺼운 선 하나만
   };
   const done = (row) => {
     if (row.els && document.activeElement !== row.els.rate) row.els.rate.value = row.rate || "";
@@ -1453,6 +1511,13 @@ function fxBlock(rows, opt) {
     });
     return hd;
   };
+  // 매달 입력: '+ 통화 더하기'는 블록 밖(그 자산 줄 맨 아래, '11월 ○원' 아래)에 붙임
+  if (opt.addCurrency) box.addEl = h("button", { class: "text-btn fx-add", text: "+ 통화 더하기", onclick: async () => {
+    const code = await opt.addCurrency(rows.map((x) => x.currency));
+    if (!code || rows.some((x) => x.currency === code)) return;
+    const row = { currency: code, amt: "", rate: "", rateAuto: true, added: true };
+    rows.push(row); paint(); opt.onChange(); fetchIfNeeded(row);
+  } });
   const paint = () => {
     const kids = [];
     for (const row of rows) if (row.currency === "KRW") { row.rate = "1"; row.rateAuto = false; row.note = ""; } // 원화는 환율 1원 고정 (명세 8-7)
@@ -1475,18 +1540,21 @@ function fxBlock(rows, opt) {
         const a = input(row, "amt", amtLb, krw ? "원" : row.currency);
         const rateLb = opt.editCurrencies ? `환율 (1 ${row.currency})` : `${row.currency} 환율`;
         const r = input(row, "rate", rateLb, "원");
-        row.els = { rate: r.el, won: h("div", { class: "kor" }), note: h("div", { class: "note" }) };
+        row.els = { rate: r.el, won: h("div", { class: "kor kw" }), note: h("div", { class: "note" }) };
         // 원화는 환율 칸 없이 금액만 (원화 = 적은 금액)
-        group.append(...[h("div", { class: "frow" }, line(amtLb, a.field), krw ? row.els.note : null),
-          krw ? null : h("div", { class: "frow" }, line(rateLb, r.field), row.els.won, row.els.note)].filter(Boolean));
+        // 환율 칸이 위, 외화 금액 칸이 아래. '원화 ○원'은 외화 금액 칸 아래, 환율 칸 아래는 안내 글만 (Tae 2026.12.22 화)
+        group.append(...[krw ? null : h("div", { class: "frow" }, line(rateLb, r.field), row.els.note),
+          h("div", { class: "frow" }, line(amtLb, a.field), krw ? row.els.note : row.els.won)].filter(Boolean));
       }
-      if (opt.editCurrencies && rows.length > 1) {
+      if ((opt.editCurrencies && rows.length > 1) || row.added) { // 매달 입력에서 새로 더한 통화도 뺄 수 있음
         group.append(h("div", { class: "fx-acts" },
-          h("button", { class: "text-btn", text: "이 통화 빼기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } })));
+          h("button", { class: "text-btn", text: "− 통화 없애기", onclick: () => { rows.splice(i, 1); paint(); opt.onChange(); } })));
       }
       kids.push(group);
     });
     kids.push(totalEl); // 합계는 통화 줄 바로 아래, '+ 통화 더하기'는 그 아래
+    // 매달 입력: 그 자리에서 통화 더하기 (Tae 2026.12.22 화). 저장할 때 금액을 적은 통화만 통장 통화 목록에 더함
+    if (box.addEl) box.addEl.classList.toggle("hidden", rows.length >= CURRENCIES.length);
     if (opt.editCurrencies && rows.length < CURRENCIES.length) kids.push(h("button", { class: "text-btn fx-add", text: "+ 통화 더하기", onclick: () => {
       const code = CURRENCIES.find((c) => !rows.some((x) => x.currency === c.code)).code;
       const row = { currency: code, amt: "", rate: "", rateAuto: true };
@@ -1499,12 +1567,20 @@ function fxBlock(rows, opt) {
   rows.forEach(fetchIfNeeded);
   return box;
 }
+// 통화 고르기 창 (매달 입력 '+ 통화 더하기'): 아직 없는 통화만
+function pickCurrency(used) {
+  return sheetDone((done) => [
+    h("div", { class: "q", text: "어떤 통화를 더할까요?" }),
+    h("div", { class: "bank-list" }, CURRENCIES.filter((c) => !used.includes(c.code)).map((c) =>
+      h("button", { class: "bank-opt", onclick: () => done(c.code) }, h("span", { text: `${c.code} · ${c.name}` })))),
+  ]);
+}
 // 매달 입력 외화 줄 → 그 달 기록. 아무 칸도 안 고쳤으면 undefined, 틀리면 null.
 // 비운 외화 금액은 저번 금액(없으면 0)을 이어 씀, 환율은 칸 값 (명세 8-7, Tae 2026.12.21 월)
 function monthlyFxEntry(a, e, month) {
   if (!e?.rows || !e.rows.some((r) => r.touched && r.amt)) return undefined;
   const last = lastFx(a, month);
-  const rows = e.rows.map((r) => ({ ...r, amt: r.amt || (last?.[r.currency] ? amtText(last[r.currency].amt, r.currency) : "0") }));
+  const rows = e.rows.filter((r) => !(r.added && !r.amt)).map((r) => ({ ...r, amt: r.amt || (last?.[r.currency] ? amtText(last[r.currency].amt, r.currency) : "0") }));
   return fxEntryOf(rows);
 }
 function lastFx(a, month) {
@@ -1516,9 +1592,17 @@ function lastFx(a, month) {
   return out;
 }
 
-const BAD = { dup: "같은 통화가 두 번 있어요.", invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
+// 입력 화면 검사: 계산 쪽 검사 + 같은 종류에 같은 이름 (정리한 자산은 빼고, Tae 2026.12.22 화)
+function formErrors(kind) {
+  const e = checkForm(adding.editId ? { ...adding.form, amount: "0", editing: true } : adding.form, thisMonth(), kind);
+  const nm = (adding.form.name || "").trim();
+  if (nm && state.assets.some((a) => a.id !== adding.editId && a.kindId === adding.kindId && !a.closedMonth && a.name.trim() === nm)) e.name = "dupName";
+  return e;
+}
+const BAD = { empty: "입력해 주세요.", dupName: "같은 종류에 같은 이름의 자산이 있어요.", dup: "같은 통화가 두 번 있어요.", invalid: "숫자를 확인해 주세요.", tooLarge: "1조 원보다 작은 금액만 넣을 수 있어요.", future: "오늘 이후 날짜는 넣을 수 없어요.", long: "30자 안으로 적어 주세요.", negative: "0원 이상만 넣을 수 있어요." };
 
 function formScreen() {
+  if (adding.orig === undefined) adding.orig = JSON.stringify(adding.form); // 처음 값: 바꿨다가 되돌리면 '바뀐 것 없음' (Tae 2026.12.22 화)
   const now = thisMonth();
   const kind = state.kinds.find((k) => k.id === adding.kindId);
   const debt = kind.group === "debt";
@@ -1555,7 +1639,7 @@ function formScreen() {
     } else {
       const unitText = { won: "원", day: "일", rate: "%" }[def.kind];
       const input = h("input", {
-        type: "text", "aria-label": label, autocomplete: "off", value: f[key] || "", "data-key": key,
+        type: "text", "aria-label": label, autocomplete: "off", value: f[key] || "", "data-key": key, placeholder: def.kind === "won" ? "0" : "",
         class: unitText ? "" : "txt", maxlength: def.max || (def.kind === "rate" ? 5 : def.kind === "day" ? 2 : 17),
         inputmode: def.kind === "text" ? "text" : def.kind === "rate" ? "decimal" : "numeric",
         oninput: (e) => {
@@ -1582,10 +1666,13 @@ function formScreen() {
     h("div", { class: "topbar" }, h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveForm })),
     h("div", { class: "title", text: adding.editId ? "계좌 정보 편집" : `${kind.name} 추가` }),
     h("div", { class: "detail-label", text: `${GROUP_NAME[kind.group]} · ${kind.name}` }),
-    h("div", { class: "desc", text: adding.editId ? "금액은 자산 화면의 달별 기록이나 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 적으면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
-    section("01", "기본 정보", kind.template === "fx" ? ["name", "fxRows", "openDate"] : adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
-    section("02", `${kind.name} 정보`, extra, true),
-    section(extra.length ? "03" : "02", "추가 정보", ["company", "memo"], true),
+    h("div", { class: "desc", text: adding.editId ? "금액은 자산 화면의 달별 기록이나 매달 입력에서 고쳐요." : `이름과 ${monthName(now)} ${debt ? "남은 금액" : "금액"}만 입력하면 저장할 수 있어요. 나머지는 나중에 적어도 돼요.` }),
+    section("01", "기본 정보", kind.template === "fx" || adding.editId ? ["name", "openDate"] : ["name", "amount", "openDate"], false),
+    // 외화 통장은 통화를 따로 묶음으로: 통화와 통화 사이 먹색 선이 묶음 안에서만 쓰이게 (Tae 2026.12.22 화)
+    kind.template === "fx" ? section("02", "통화", ["fxRows"], false) : null,
+    ...(() => { let n = kind.template === "fx" ? 3 : 2; const out = [];
+      if (extra.length) out.push(section(String(n++).padStart(2, "0"), `${kind.name} 정보`, extra, true));
+      out.push(section(String(n).padStart(2, "0"), "추가 정보", ["company", "memo"], true)); return out; })(),
     // 순자산에 넣기: 추가 정보 아래, 정리·삭제 위 (Tae 2026.12.21 월)
     adding.editId ? h("div", { class: "inc-row" }, h("span", { class: "lb", text: "순자산에 넣기" }),
       sw(f.included !== false, "순자산에 넣기", (e) => { f.included = f.included === false; e.currentTarget.setAttribute("aria-pressed", String(f.included)); refreshForm(); })) : null,
@@ -1601,11 +1688,12 @@ function formScreen() {
 // 입력할 때마다: 틀린 칸 아래 안내, 저장 버튼 켜고 끄기 (다시 그리지 않아 키보드가 닫히지 않게)
 function refreshForm() {
   const kind = state.kinds.find((k) => k.id === adding.kindId);
-  const errors = checkForm(adding.editId ? { ...adding.form, amount: "0", editing: true } : adding.form, thisMonth(), kind);
+  const errors = formErrors(kind);
   for (const r of app.querySelectorAll("[data-row]")) {
     const key = r.dataset.row;
     const note = r.querySelector(":scope > .note");
-    const err = adding.touched[key] && adding.form[key] && errors[key] && errors[key] !== "empty" ? BAD[errors[key]] || BAD.invalid : null;
+    const err = adding.showAll && errors[key] ? BAD[errors[key]] || BAD.invalid
+      : (adding.touched[key] || errors[key] === "dupName") && adding.form[key] && errors[key] && errors[key] !== "empty" ? BAD[errors[key]] || BAD.invalid : null;
     if (err) { note.textContent = err; note.classList.add("bad"); note.classList.remove("hidden"); }
     else if (note.dataset.default) { note.textContent = note.dataset.default; note.classList.remove("bad"); }
     else { note.classList.add("hidden"); note.classList.remove("bad"); }
@@ -1614,10 +1702,21 @@ function refreshForm() {
 }
 
 async function leaveForm() {
-  const typed = adding.editId ? Object.keys(adding.touched).length > 0 : Object.keys(adding.touched).length > 0 || Object.entries(adding.form).some(([k, v]) => v && !["fxRows", "amount", "name"].includes(k)) || (adding.form.name && adding.form.name !== ISA_DEFAULT_NAME && adding.form.name !== "IRP");
+  const typed = JSON.stringify(adding.form) !== adding.orig; // 처음 값과 같으면 묻지 않음
   if (typed) {
-    const ok = await ask("저장하지 않고 나갈까요?", "적은 내용은 저장되지 않아요.", [{ label: "취소", value: false }, { label: "나가기", value: true, primary: true }]);
-    if (!ok) return;
+    const kind = state.kinds.find((k) => k.id === adding.kindId);
+    const r = await askUnsaved();
+    if (!r) return;
+    if (r === "save") {
+      const errs = formErrors(kind);
+      if (Object.keys(errs).length) { // 저장할 수 없으면 나가지 않고 틀린 칸으로 안내 (버건디 안내가 그 칸 아래에 뜸, Tae 2026.12.22 화)
+        adding.showAll = true; refreshForm();
+        const row = app.querySelector(`[data-row="${Object.keys(errs)[0]}"]`);
+        if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector("input")?.focus({ preventScroll: true }); }
+        return;
+      }
+      if (adding.editId) saveEdit(); else saveAsset(); return;
+    }
   }
   if (adding.editId) { detail = { id: adding.editId }; adding = null; }
   else adding = { step: "kind" };
@@ -1658,7 +1757,7 @@ async function reopenThis() {
 
 async function removeAsset() {
   const a = state.assets.find((x) => x.id === adding.editId);
-  const ok = await ask(`${a.name}${eulReul(a.name)} 삭제할까요?`, "이 자산의 모든 달 기록이 함께 지워지고, 되돌릴 수 없어요. 만기·해지로 끝난 자산은 삭제 대신 정리를 쓰게 될 거예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
+  const ok = await ask(`${a.name}${eulReul(a.name)} 삭제할까요?`, "이 자산의 모든 달 기록이 함께 삭제되고, 되돌릴 수 없어요. 만기·해지로 끝난 자산은 삭제 대신 정리를 쓰게 될 거예요.", [{ label: "취소", value: false }, { label: "삭제", value: true, danger: true }]);
   if (!ok) return;
   try { const next = deleteAsset(state, a.id); saveState(next, storage); state = next; }
   catch { ask("삭제하지 못했어요.", "기존 기록은 그대로예요.", [{ label: "확인", value: true, primary: true }]); return; }
@@ -1687,7 +1786,7 @@ function commitAsset(choice) {
 function saveAsset() {
   const now = thisMonth();
   const kind = state.kinds.find((k) => k.id === adding.kindId);
-  if (Object.keys(checkForm(adding.form, now, kind)).length) return;
+  if (Object.keys(formErrors(kind)).length) return;
   const q = questionFor(state, adding.form, now, kind);
   if (!q) { commitAsset(null); return; }
   openQuestionSheet(q, now);
@@ -1707,7 +1806,7 @@ function openQuestionSheet(q, now) {
     h("div", { class: "q" }, "이번 달 이전의 기록은", h("br"), "어떻게 할까요?"),
     h("button", { class: "choice", onclick: () => { close(); commitAsset("fill"); } },
       h("span", { class: "top" }, h("span", { text: `${fromM}부터 채워 주세요` }), h("span", { class: "ar", text: "→" })),
-      h("span", { class: "d", text: `${q.fromIsOpen ? "개설한" : "앱 기록을 시작한"} ${fromM}부터 저번 달까지 채워요.${how}` }),
+      h("span", { class: "d", text: `${q.fromIsOpen ? "개설한" : "앱 기록을 시작한"} ${fromM}부터 ${prevName(thisMonth())}까지 채워요.${how}` }),
       h("span", { class: "d", text: ex })),
     h("button", { class: "choice", onclick: () => { close(); commitAsset("now"); } },
       h("span", { class: "top" }, h("span", { text: "이번 달부터 기록할게요" }), h("span", { class: "ar", text: "→" })),
@@ -1789,17 +1888,46 @@ document.addEventListener("touchmove", (e) => {
   if (!canScroll(tg)) e.preventDefault();
 }, { passive: false });
 
-// 화면 왼쪽 끝에서 오른쪽으로 밀면 이전 화면 (아이폰처럼). 입력·편집 중인 화면(매달 입력, 자산 추가·편집)은 빼요 (Tae 2026.12.21 월)
+// 화면 어디서든 왼쪽에서 오른쪽으로 밀면 이전 화면 (Tae 2026.12.22 화: 왼쪽 50에서 화면 전체로 넓힘). 입력 칸·≡ 손잡이에서 시작하면 안 됨.
+// 매달 입력·자산 추가·편집 화면도 됨: 저장하지 않은 값이 있으면 뒤로 버튼처럼 묻고, [저장]이면 저장까지 (Tae 2026.12.22 화)
 let edge = null;
+const canBack = () => !document.querySelector(".sheet, .backdrop") && (monthly || adding?.step === "form" || detail || subScreen || adding?.step === "kind");
 document.addEventListener("touchstart", (e) => {
-  const x = e.touches[0].clientX;
-  edge = x < 25 && !document.querySelector(".sheet") && !monthly && adding?.step !== "form" && (detail || subScreen || adding?.step === "kind") ? { x, y: e.touches[0].clientY } : null;
+  const t = e.target;
+  // 입력 중인 칸(커서를 옮길 수 있음)·≡ 손잡이에서 시작하면 안 됨. 입력하지 않는 칸 위에서는 됨
+  edge = e.touches.length === 1 && canBack() && !t.closest?.(".grip, textarea, select") && !(t.matches?.("input") && document.activeElement === t)
+    ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dir: null } : null;
 }, { passive: true });
-document.addEventListener("touchend", (e) => {
+// 옆으로 미는 게 분명하면(옆 10 이상, 위아래의 1.5배) 그 뒤로는 화면이 위아래로 스크롤되지 않게 막음
+// (아이폰은 스크롤이 시작되면 손을 떼도 끝 신호가 안 올 수 있어서, 막지 않으면 긴 화면에서 안 됨)
+document.addEventListener("touchmove", (e) => {
   if (!edge) return;
-  const dx = e.changedTouches[0].clientX - edge.x, dy = Math.abs(e.changedTouches[0].clientY - edge.y);
+  const dx = e.touches[0].clientX - edge.x, dy = Math.abs(e.touches[0].clientY - edge.y);
+  if (!edge.dir && (dx > 10 || Math.abs(dx) > 10 || dy > 10)) edge.dir = dx > 10 && dx > dy * 1.5 ? "back" : "other";
+  if (edge.dir === "other") { edge = null; return; }
+  if (edge.dir === "back") { e.preventDefault(); edge.last = dx; }
+}, { passive: false });
+const finishSwipe = (e) => {
+  if (!edge) return;
+  const dx = e.changedTouches?.[0] ? e.changedTouches[0].clientX - edge.x : edge.last || 0;
+  const ok = edge.dir === "back" && dx >= 60;
   edge = null;
-  if (dx < 80 || dy > 60) return;
+  if (!ok) return;
+  if (monthly) { leaveMonthly(); return; }
+  if (adding?.step === "form") { leaveForm(); return; }
   if (detail) { backToList(); return; } else if (subScreen) subScreen = null; else if (adding?.step === "kind") adding = null;
   render(); window.scrollTo(0, 0);
-});
+};
+document.addEventListener("touchend", finishSwipe);
+document.addEventListener("touchcancel", finishSwipe);
+
+// 칸 아래 안내 글: 마지막 글자를 입력 칸 '원' 끝에 맞추고 문장 끝 온점·쉼표만 그 밖으로 (Tae 2026.12.22 화)
+function hangEnd(el) {
+  const t = el.lastChild;
+  if (!t || t.nodeType !== 3 || !/[.,]$/.test(t.data) || t.data.length < 2) return;
+  const p = t.data.slice(-1);
+  t.data = t.data.slice(0, -1);
+  el.append(h("span", { class: "hp", text: p }));
+}
+new MutationObserver(() => { for (const n of document.querySelectorAll(".frow .note")) hangEnd(n); })
+  .observe(document.body, { childList: true, subtree: true, characterData: true });

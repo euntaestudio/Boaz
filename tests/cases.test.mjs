@@ -159,7 +159,7 @@ test("앞 달 채우기 (주택청약 1,000만 원, 매달 10만 원)", () => {
   assert.deepEqual(backfill("2026-01", "2026-03", 150000, 100000), { "2026-01": 0, "2026-02": 50000 });
 });
 
-test("저축 목표 ② 기간 안에 모으기는 시작 전 달부터", () => {
+test("저축 목표 ② 기간 내 모으기는 시작 전 달부터", () => {
   const data = base([asset({ id: "x", kindId: "k-life", name: "통장", startMonth: "2026-12", records: { "2026-12": 10000000, "2027-03": 13000000 } })]);
   assert.equal(goalTenths(data, "2027-03", 12000000, "period", "2027-01"), 250);
   assert.equal(goalTenths(data, "2027-03", 12000000, "period", "2026-12"), null); // 2026-11 기록 없음

@@ -14,7 +14,7 @@
 <style>
 @font-face { font-family: "Pretendard"; src: url("fonts/PretendardVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
-  --bg: #F2F1EE; --ink: #1C1C1E; --gray: #8A8883; --line: #DAD8D2; --field: #E8E6E1;
+  --bg: #F2F1EE; --ink: #1C1C1E; --gray: #8A8883; --line: #DAD8D2; --line2: #8A8883; /* 선 세 가지: 먹색 1(묶음 시작) > 진회색 1(묶음 안 작은 묶음·합계) > 회색 1(줄 사이) (Tae 2026.12.23 수) */ --field: #E8E6E1;
   --brass: #A68A5B; --light: #B3B1AB; --up: #9A4A3C; --down: #3F5A7A; --burgundy: #7A2E2E;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -69,7 +69,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .modes { display: flex; gap: 15px; font-size: 12px; line-height: 1.2; }
 .modes button { padding-bottom: 4.5px; font-weight: 400; }
 .modes button.on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
-.prow .entry { margin-top: 10px; }
+.prow { border-top: 1px solid var(--line); margin-top: 15px; } /* 매달 입력: 평가액과 원금 사이 줄 사이 선 */
+.prow .entry { margin-top: 15px; }
 .prow .plb { margin-right: auto; font-size: 15px; line-height: 1.2; color: var(--gray); }
 .entry { margin-top: 15px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .sign { width: 30px; height: 30px; flex: none; border: 1px solid var(--ink); display: flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; }
@@ -79,9 +80,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .field .u18 { color: var(--gray); font-size: 18px; font-weight: 600; }
 .frow .kor { padding-right: 15px; } /* 한글 금액도 칸 안 글자 끝(15)에 맞춤 */
 .frow .field .u18 { margin-right: 11.44px; } /* 자산 추가·편집·창의 입력 칸: '원' 글자 오른쪽 끝이 칸 끝에서 15 (Tae 2026.12.21 월). 매달 입력은 합계 줄과 '원' 열을 맞춰야 해서 그대로 */
-.kor { margin-top: 10px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.kor { margin-top: 8.2px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .kor:empty { display: none; }
-.sub { margin-top: 10px; display: flex; justify-content: flex-end; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.kw::after { content: "원"; display: inline-block; width: 21.56px; margin-right: 4.22px; text-align: center; } /* 한글 금액의 '원'은 입력 칸 '원'과 가운데를 맞춤 (u18 상자와 같은 폭·자리, Tae 2026.12.22 화) */
+.frow .kor.kw { padding-right: 0; }
+.frow .kw::after { margin-right: 11.44px; }
+.asset .frow .kw::after { width: 16.38px; margin-right: 6.81px; } /* 매달 입력 외화 '원화 ○원': 아래 '11월 ○원' 줄과 같은 '원' 자리 */
+.sub { margin-top: 8.2px; display: flex; justify-content: flex-end; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
+.kor:not(:empty) + .sub, .sub:not(.hidden) + .sub, .kor:not(:empty) + .kor { margin-top: 0; } /* 작은 글이 여러 줄이면 한 문단처럼 줄 간격(1.5)만 (Tae 2026.12.22 화) */
 .sub.bad { color: var(--burgundy); }
 
 /* 저장 버튼 */
@@ -108,10 +114,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .home-change { margin: 15px 25px 0; font-size: 15px; line-height: 1.2; }
 .home-change .lb { color: var(--gray); }
 .home-change .v { font-weight: 600; }
+.home-debt-note { margin: 10px 25px 0; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); } /* 숨긴 부채 안내 */
+.hp { display: inline-block; width: 0; overflow: visible; } /* 문장 끝 온점: 폭 0으로 '원' 끝 밖에 걸침 */
 .home-change .v.up { color: var(--up); }
 .home-change .v.down { color: var(--down); }
 .home-rule { margin: 30px 25px 0; border-top: 1px solid var(--ink); }
-.home-chart { margin: 20px 25px 0; }
+.home-chart { margin: 0 25px; padding-top: 20px; } /* 위 20은 여백 대신 안쪽 여백: 길게 누르는 영역을 넓힘 */
 .chart-wrap { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; touch-action: pan-y; }
 .chart-plot { position: relative; grid-column: 2; grid-row: 1; }
 .chart-y { position: relative; grid-column: 1; grid-row: 1; }
@@ -121,7 +129,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .chart-tip { position: absolute; top: -32px; padding: 5px 8px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 .chart-months { grid-column: 2; grid-row: 2; margin: 10px 0 0; display: flex; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .chart-months span { flex: 1; text-align: center; white-space: nowrap; }
-.range { margin: 20px 25px 0; display: flex; gap: 20px; font-size: 15px; line-height: 1.2; } /* 목록 탭과 같은 종류라 같이 15 (공통 규칙 24) */
+.range { margin: 35px 25px 0; display: flex; gap: 20px; font-size: 15px; line-height: 1.2; } /* 목록 탭과 같은 종류라 같이 15 (공통 규칙 24). 그래프 x축에서 35 (Tae 2026.12.22 화) */
 .range button { padding-bottom: 4.5px; }
 .range button.on { font-weight: 600; border-bottom: 1.5px solid var(--ink); padding-bottom: 3px; }
 .home-split { margin: 30px 25px 0; }
@@ -166,7 +174,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .goal-empty { display: block; margin: 15px 25px 0 auto; }
 .goal-empty + .list-group { margin-top: 25px; } /* 목표가 없을 때는 글자 버튼 한 줄이라 여백을 줄임 (Tae 2026.12.22 화) */
 .kind-group { font-size: 15px; gap: 20px; }
-.goal-kind { font-size: 15px; gap: 20px; margin: 20px 0 0; }
+.goal-kind { font-size: 15px; gap: 20px; margin: 30px 0 0; } /* 질문에서 30 (다른 창과 같게) */
 .goal-help { margin: 10px 0 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .kind-label { padding-top: 20px; padding-bottom: 5px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--gray); }
 .item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -184,8 +192,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .pick .d { font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .text-btn { height: 45px; display: flex; align-items: center; font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--brass); }
 .group-head .opt { font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
-.frow { padding: 12.5px 0; border-bottom: 1px solid var(--line); }
-.frow.has-note { padding-bottom: 15px; }
+.frow { min-height: 110px; display: flex; flex-direction: column; padding: 31.5px 0 6.3px; border-bottom: 1px solid var(--line); } /* 칸 줄 높이 110, 입력 칸(46)은 늘 위에서 31.5 (가운데). 아래 글(한글 금액·안내)은 칸이 움직이지 않게 그 아래 여백에 (Tae 2026.12.22 화) */
+.frow .kor, .frow .note { margin-top: 8.2px; line-height: 1.5; } /* 칸과 아래 글 사이 10 (줄 간격 1.5의 위 여백 1.8을 뺌, Tae 2026.12.22 화) */
+.frow.has-note .kor:empty:has(~ .note:not(.hidden)) { display: none; } /* 안내 글이 있는 금액 칸은 한 자리를 같이 씀: 비었을 땐 안내, 숫자를 치면 한글 금액 */
+.frow.has-note .kor:not(:empty) ~ .note:not(.bad) { display: none; }
+.frow .kor:not(:empty) + .kor, .frow .kor:not(:empty) + .note, .frow .note:not(:empty) + .note { margin-top: 0; } /* 칸 아래 작은 글이 여러 줄이면 한 문단처럼 줄 간격(1.5)만 (Tae 2026.12.22 화) */ /* 칸 아래 글이 두 줄이면 둘 사이는 좁게 (Tae 2026.12.22 화) */
 .frow .line { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .frow .lb { font-size: 15px; line-height: 1.2; color: var(--gray); }
 .frow .field { flex: none; position: relative; }
@@ -196,31 +207,40 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sel-field select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
 .field .u18.cur { width: auto; padding-left: 5px; text-align: right; } /* USD·EUR도 '원'과 같은 18 (Tae 2026.12.21 월) */
 .frow .field .u18.cur { margin-right: 15px; }
-.fx-row + .fx-row { border-top: 1px solid var(--line); }
-.asset .fx-row { padding: 5px 0 15px; } /* 매달 입력: 통화 사이 줄 위아래 15씩 */
-.fx-block .fx-total { padding: 10px 15px 0 0; border-top: 2px solid var(--ink); } /* 원화 합계 위 두꺼운 선 (Tae 2026.12.22 화) */
+.fx-row + .fx-row { border-top: 1px solid var(--line2); } /* 통화와 통화 사이는 줄 사이 선(회색)보다 한 단계 위 먹색 선 (Tae 2026.12.22 화) */
+.asset .fx-block > .fx-row.last { padding-bottom: 0; } /* 매달 입력: 마지막 통화 아래 '11월 ○원'도 다른 자산처럼 칸에서 8.2 (원화 줄이 있으면 한 문단) */
+.asset .fx-block:has(> .fx-row.last .kor:not(:empty)):not(.has-total) + .sub { margin-top: 0; }
+.asset .fx-row { padding: 5px 0 15px; }
+.asset .fx-row .frow + .frow { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 15px; } /* 매달 입력: 환율 칸과 금액 칸 사이 줄 사이 선 (다른 화면과 같게, Tae 2026.12.23 수) */ /* 매달 입력: 통화 사이 줄 위아래 15씩 */
+.asset .fx-row + .fx-row { border-top-color: var(--line); } /* 매달 입력: 통화는 자산 줄 안의 부분이라 자산 사이 선(회색)보다 진하면 안 됨 */
+.fx-block .fx-total { padding: 0; border-top: 1px solid var(--line2); }
+.asset .fx-block .fx-total { min-height: 0; padding-top: 15px; border-top-color: var(--line); border-bottom: 0; } /* 매달 입력: 자산 안이라 자산 사이 선(회색)보다 진하지 않게 */ /* 매달 입력은 줄 높이 고정 없음 */ /* 원화 합계 위 두꺼운 선 (Tae 2026.12.22 화) */
 .fx-block.has-total > .fx-row.last .frow:last-of-type { border-bottom: 0; }
 
 [data-row="fxRows"] { border-bottom: 1px solid var(--line); } /* 자산 추가·편집: 통화 묶음 아래 다음 칸(개설일)과 나누는 선 */
 .rate-undo { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; align-self: stretch; color: var(--ink); }
 .rate-undo.same { color: var(--light); } /* 원화 합계 끝도 위 '원화 ○원' 줄과 같은 x */
 .fx-block .text-btn.fx-add { display: block; margin: 10px 0 15px auto; }
+.asset > .text-btn.fx-add { display: block; margin: 10px 0 0 auto; }
+.sheet > .text-btn.fx-add { display: block; margin: 10px 0 15px auto; } /* 달 금액 고치기: 자산 추가와 같은 자리 */ /* 매달 입력: 자산 줄 맨 아래 */
 .fx-acts { display: flex; justify-content: flex-end; gap: 20px; margin: 0 0 5px; }
 .fx-lb { display: flex; align-items: center; gap: 10px; }
 .grip { display: inline-flex; width: 50px; height: 50px; margin: -15px -15px -15px -15px; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .fx-block.sorting .fx-row { position: relative; transition: transform .2s; }
 .fx-block.sorting .fx-row.dragging { z-index: 5; transition: none; background: var(--bg); box-shadow: 0 5px 20px rgba(0,0,0,.12); }
-.fx-block .fx-total:empty, .fx-block .note:empty { display: none; }
-.asset .fx-block .frow { border-bottom: 0; padding: 10px 0 0; }
+.fx-block .note:empty { display: none; }
+.asset .fx-block .frow { min-height: 0; display: block; border-bottom: 0; padding: 10px 0 0; }
 .fx-lines .home-change + .home-change { margin-top: 5px; }
 .frow .field input[type=date] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; font-size: 16px; }
-.frow .note { margin-top: 10px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
+.frow .note { margin-top: 8.2px; padding-right: 14.44px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--gray); }
 .frow .note.bad { color: var(--burgundy); }
 
 /* 아래에서 올라오는 창 */
 .sheet-back { position: fixed; inset: 0; background: rgba(28,28,30,0.45); z-index: 40; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; padding: 10px 25px calc(25px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s; }
 .sheet.with-btn { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.sheet-x { position: absolute; top: 10px; right: 15px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--ink); }
+.sheet.strict { padding-top: 15px; }
 .sheet .handle { margin: 0 auto; width: 40px; height: 5px; flex: none; border-radius: 3px; background: var(--line); }
 .sheet .meta { margin-top: 25px; font-size: 12px; font-weight: 500; line-height: 1.2; color: var(--gray); }
 .sheet .q { margin-top: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); font-size: 20px; font-weight: 600; line-height: 1.5; }
@@ -293,7 +313,8 @@ body.typing .save-wrap { display: none; }
 .cal-mon:disabled { color: var(--light); }
 .cal-foot { display: flex; justify-content: space-between; margin-top: 15px; border-top: 1px solid var(--line); }
 
-.inc-row { margin: 40px 25px 0; padding: 12.5px 0; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
+.inc-row { margin: 0 25px; padding: 12.5px 0; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line2); } /* 메모 바로 아래 선 하나(진회색, 작은 묶음), 아래 선 없음 (Tae 2026.12.23 수) */
+section.group:has(+ .inc-row) > .frow:last-child { border-bottom: 0; }
 .inc-row .lb { font-size: 15px; line-height: 1.2; color: var(--ink); }
 .edit-actions { margin: 25px 25px 0; display: flex; justify-content: space-between; }
 .closed-head { width: 100%; text-align: left; }
@@ -325,24 +346,38 @@ body.typing .save-wrap { display: none; }
 .sheet textarea { margin-top: 15px; width: 100%; height: 120px; padding: 12px; border: 0; border-bottom: 1.5px solid var(--ink); background: var(--field); font: inherit; font-size: 16px; line-height: 1.5; color: var(--ink); resize: none; user-select: text; -webkit-user-select: text; }
 .sheet .big-btn { margin-top: 15px; }
 /* 창 맨 아래 칸 바로 밑에 [저장]이 올 때는 그 칸의 아래 선을 빼고 버튼 윗변이 그 선 자리에 오게 (Tae 2026.12.22 화) */
-.sheet .frow:has(+ .big-btn), .sheet .frow:has(+ .err.hidden + .big-btn) { border-bottom: 0; }
-.sheet .frow + .big-btn, .sheet .frow + .err.hidden + .big-btn { margin-top: 0; }
-.sum-line { display: flex; justify-content: space-between; align-items: baseline; padding: 15px 0 0; font-size: 15px; line-height: 1.2; }
+.sheet .frow:is(:has(+ .big-btn), :has(+ .err + .big-btn)), .sheet .sum-line:is(:has(+ .big-btn), :has(+ .err + .big-btn)),
+.sheet div:is(:has(+ .big-btn), :has(+ .err + .big-btn)) > .frow:last-child { border-bottom: 0; } /* 버튼 위 칸은 선 없음. 오류 글이 생기면 선은 오류 글 위에 (Tae 2026.12.22 화) */ /* 칸 묶음이 div로 싸여 있어도 (저축 목표 창) */
+.sheet .frow:is(:has(+ .big-btn), :has(+ .err + .big-btn)), .sheet div:is(:has(+ .big-btn), :has(+ .err + .big-btn)) > .frow:last-child { padding-bottom: 15px; } /* 버튼 바로 위 칸: 아래 글과 버튼 사이 15 이상 */
+.sheet .err + .big-btn { margin-top: 15px; } /* 오류 글과 버튼 사이 = 칸 아래 글과 버튼 사이 15 (Tae 2026.12.22 화) */
+.sheet .frow + .big-btn, .sheet .sum-line + .big-btn, .sheet div:has(> .frow:last-child) + .big-btn { margin-top: 0; }
+.sum-line { display: flex; justify-content: space-between; align-items: center; min-height: 110px; border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; } /* 합계 줄: 위는 합계선(진회색 1, 원화 합계와 같음), 아래는 줄 사이 선 (Tae 2026.12.23 수) */
+.sheet .frow:has(+ .sum-line) { border-bottom: 0; } /* 합계 줄도 칸 줄과 같은 높이 */
 .sum-line .lb { color: var(--gray); }
 .sum-line .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sum-line .v .u18 { color: var(--gray); margin-right: 11.44px; }
 .bank-list { margin-top: 10px; }
+/* 창에서 질문(과 그 설명) 다음 첫 항목까지는 늘 30: 선택지 글자·통장 이름·입력 칸·버튼 윗변 (Tae 2026.12.22 화, 20에서 넓힘) */
+.sheet :is(.q, .sdesc) + .choice { margin-top: 10px; } /* 선택지 글자는 줄 위에서 20 */
+.sheet :is(.q, .sdesc) + .bank-list { margin-top: 14.5px; } /* 50 줄 안 글자 위 15.5 */
+.sheet :is(.q, .sdesc) + .frow, .sheet :is(.q, .sdesc) + .fx-block > .fx-row:first-child > .frow:first-child,
+.sheet :is(.q, .sdesc) + div > .frow:first-child { margin-top: -1.5px; } /* 입력 칸은 줄 위에서 31.5 */
+.sheet .sdesc + .addr, .sheet .sdesc + .line-btn, .sheet .sdesc + .big-btn, .sheet .sdesc + .text-btn { margin-top: 30px; }
+.sheet .sdesc + a.text-btn { display: inline-block; }
 .bank-opt { display: flex; width: 100%; height: 50px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; text-align: left; }
 .bank-opt.on { font-weight: 600; }
 .bank-opt .ck { color: var(--brass); font-weight: 600; }
-.sheet .err { margin: 10px 0 0; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--burgundy); }
+.sheet .err.hidden { display: block !important; } /* 오류 글 자리는 늘 한 줄 비워 둠: 오류가 생겨도 창이 안 움직임. 구분선은 늘 보임 (Tae 2026.12.22 화) */
+.sheet .err { min-height: 29px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--burgundy); }
 .line-btn { margin-top: 25px; width: 100%; height: 45px; border: 1px solid var(--ink); font-size: 15px; font-weight: 600; line-height: 1.2; }
 .text-btn.center { align-self: center; margin-top: 10px; }
 .exbox { display: flex; flex-direction: column; }
 
 /* 팝업 */
 .backdrop { position: fixed; inset: 0; background: rgba(28,28,30,0.45); display: flex; align-items: center; justify-content: center; padding: 25px; z-index: 50; }
-.dialog { width: 100%; max-width: 340px; background: var(--bg); padding: 25px; }
+.dialog { position: relative; width: 100%; max-width: 340px; background: var(--bg); padding: 25px; }
+.dialog.with-x { padding-top: 50px; } /* 취소는 오른쪽 위 ✕ (Tae 2026.12.22 화) */
+.dialog .sheet-x { top: 5px; right: 5px; }
 .dialog h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.2; }
 .dialog p { margin: 10px 0 0; font-size: 15px; line-height: 1.5; color: var(--gray); }
 .dialog .btns { margin-top: 25px; display: flex; gap: 10px; }

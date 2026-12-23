@@ -60,29 +60,26 @@ export function groupDecimal(text, dec) {
   return `${grouped || "0"}.${rest.join("").slice(0, dec)}`;
 }
 
-// 환율 받아 오기 (Frankfurter, 유럽중앙은행 기준 환율, 키 없음). 하루 한 번만 받아 폰에 보관
-// 기록은 보내지 않고 통화 이름만 보냄. 실패하면 null (앱은 저번 값이나 직접 입력)
+// 환율 받아 오기: 한국은행 매매기준율 (ECOS). GitHub Actions가 매일 받아 앱 옆에 둔 rates.json만 읽음 (Tae 2026.12.22 화).
+// 바깥 서버로는 아무것도 보내지 않음 (같은 주소의 파일). 하루 한 번만 받아 폰에 보관. 실패하면 null (앱은 저번 값이나 직접 입력)
 export async function fetchRate(code, storage = globalThis.localStorage, today = new Date().toISOString().slice(0, 10)) {
   if (code === "KRW") return { rate4: RATE_SCALE, date: today, day: today }; // 원화는 받을 것 없음
-  const key = `boaz.fx.${code}`;
+  const key = `boaz.fx2.${code}`;
   try {
     const c = JSON.parse(storage.getItem(key) || "null");
     if (c && c.day === today && Number.isSafeInteger(c.rate4)) return c;
   } catch {}
-  const urls = [`https://api.frankfurter.dev/v2/rate/${code}/KRW`, `https://api.frankfurter.app/latest?from=${code}&to=KRW`];
-  for (const u of urls) {
-    try {
-      const r = await fetch(u, { cache: "no-store" });
-      if (!r.ok) continue;
-      const d = await r.json();
-      const v = typeof d.rate === "number" ? d.rate : d.rates && typeof d.rates.KRW === "number" ? d.rates.KRW : null;
-      if (!(v > 0) || v > 100000) continue;
-      const out = { rate4: Math.round(v * RATE_SCALE), date: d.date || today, day: today };
-      try { storage.setItem(key, JSON.stringify(out)); } catch {}
-      return out;
-    } catch {}
-  }
-  return null;
+  try {
+    const r = await fetch("rates.json", { cache: "no-store" });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const e = d && d.rates && d.rates[code];
+    const rate4 = e && typeof e.rate === "string" ? parseDecimal(e.rate, 4) : null;
+    if (!(rate4 > 0) || rate4 > 100000 * RATE_SCALE || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || "")) return null;
+    const out = { rate4, date: e.date, day: today };
+    try { storage.setItem(key, JSON.stringify(out)); } catch {}
+    return out;
+  } catch { return null; }
 }
 
 // 그 달 외화 기록 저장: fx[month] = { amt, rate }, records[month] = 원화. 둘이 늘 맞게 함께 씀
