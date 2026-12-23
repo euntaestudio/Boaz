@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.38";
+const VERSION = "0.39";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -408,7 +408,7 @@ function settingsScreen() {
     ]),
     h("p", { class: "gnote", text: "기록은 이 기기에만 있어요. 기기를 바꾸기 전에 꼭 백업해 두세요. 백업 파일에는 실제 자산 금액이 들어 있으니 다른 사람에게 보내지 마세요." }),
     sgroup("05", "앱", [
-      srow("버전", null, h("span", { class: "sval ver" }, `Boaz ver ${VERSION}`)),
+      srow("버전", null, h("span", { class: "sval ver" }, `ver ${VERSION}`)),
       srow("평가하기", "앱스토어에 출시하면 열려요.", null),
       srow("문의하기", null, undefined, { onclick: openContact }),
       srow("오픈소스 라이선스", null, undefined, { onclick: openLicenses }),
