@@ -10,7 +10,7 @@ import { demoState } from "./demo.js";
 import { CURRENCIES, currencyOf, fxToWon, parseDecimal, formatDecimal, groupDecimal, fetchRate, fxRecord, fxWon, upgradeFx } from "./fx.js";
 import { dueMaturities, receivingBanks, receiveMaturity, reinvestMaturity, remindNextMonth, iGa } from "./maturity.js";
 
-const VERSION = "0.39";
+const VERSION = "0.40";
 const app = document.getElementById("app");
 const demo = new URLSearchParams(location.search).has("demo");
 const memory = new Map();
@@ -733,8 +733,11 @@ function monthlyScreen() {
   return h("div", { class: "screen with-save" },
     h("div", { class: "topbar" },
       h("button", { class: "icon-btn", "aria-label": "뒤로", html: ICON.back, onclick: leaveMonthly }),
-      h("label", { class: "month-pick" }, monthDot(month), h("span", { class: "chev", html: ICON.chev }), select)),
-    h("div", { class: "title", text: `${monthName(month)} 입력` }),
+      h("div", { class: "tb-right" },
+        // 매달 입력에서 바로 자산 추가 (Tae 2026.12.23 수)
+        h("button", { class: "icon-btn", "aria-label": "자산 추가", html: ICON.plus, onclick: () => { adding = { step: "kind", from: "monthly" }; render(); window.scrollTo(0, 0); } }))),
+    // 달 고르기는 제목에: '12월 입력 ⌄'를 누르면 다른 달 (지난 달 여러 자산을 한꺼번에 적을 때, Tae 2026.12.23 수)
+    h("label", { class: "title title-pick" }, `${monthName(month)} 입력`, h("span", { class: "chev", html: ICON.chev }), select),
     h("div", { class: "desc" }, `비워 둔 자산은 ${prevName(month)} 금액을 이어 써요. `, // 짧게 (Tae 2026.12.22 화)
       h("button", { class: "desc-link", text: "알림 설정 ›", onclick: () => { monthly = null; tab = "settings"; render(); } })),
     groups.length === 0 ? h("div", { class: "empty", text: "이 달에 기록할 자산이 없어요. 자산을 먼저 추가해 주세요." }) : null,
@@ -1357,7 +1360,7 @@ function openNewKind() {
       kinds.splice(etc >= 0 ? etc : at + 1, 0, kind);
       try {
         commitState({ ...state, kinds }, `'${name}' 종류를 만들었어요.`); done(true);
-        adding = { step: "form", kindId: id, form: f.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} };
+        adding = { from: adding?.from, step: "form", kindId: id, form: f.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} };
         render(); window.scrollTo(0, 0);
       } catch { fail("만들지 못했어요. 기존 기록은 그대로예요."); }
     } }, h("span", { text: "만들기" }), h("span", { class: "arrow", text: "→" })),
@@ -1375,7 +1378,7 @@ function kindScreen() {
       if (!kinds.length) return null;
       return h("section", { class: "group" },
         h("div", { class: "group-head" }, h("span", { class: "group-no", text: String(++no).padStart(2, "0") }), h("span", { class: "group-name", text: GROUP_NAME[g] })),
-        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { step: "form", kindId: k.id, form: (k.template === "isa" || k.id === "k-irp") && !state.assets.some((x) => x.kindId === k.id && !x.closedMonth && x.name.trim() === (k.template === "isa" ? ISA_DEFAULT_NAME : "IRP")) ? { name: k.template === "isa" ? ISA_DEFAULT_NAME : "IRP" } : k.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
+        kinds.map((k) => h("button", { class: "pick", onclick: () => { adding = { from: adding?.from, step: "form", kindId: k.id, form: (k.template === "isa" || k.id === "k-irp") && !state.assets.some((x) => x.kindId === k.id && !x.closedMonth && x.name.trim() === (k.template === "isa" ? ISA_DEFAULT_NAME : "IRP")) ? { name: k.template === "isa" ? ISA_DEFAULT_NAME : "IRP" } : k.template === "fx" ? { fxRows: [{ currency: "USD", amt: "", rate: "", rateAuto: true }] } : {}, touched: {} }; render(); window.scrollTo(0, 0); } },
           h("span", { class: "txt" }, h("span", { class: "n", text: k.name }), h("span", { class: "d", text: kindDesc(k) })),
           h("span", { html: ICON.next }))));
     }),
@@ -1719,7 +1722,7 @@ async function leaveForm() {
     }
   }
   if (adding.editId) { detail = { id: adding.editId }; adding = null; }
-  else adding = { step: "kind" };
+  else adding = { step: "kind", from: adding.from };
   render();
 }
 
@@ -1776,8 +1779,9 @@ function commitAsset(choice) {
     ask("저장하지 못했어요.", "기존 기록은 그대로예요. 다시 시도해 주세요.", [{ label: "확인", value: true, primary: true }]);
     return;
   }
+  const fromMonthly = adding.from === "monthly";
   adding = null;
-  tab = "assets";
+  if (!fromMonthly) tab = "assets"; // 매달 입력에서 왔으면 매달 입력으로 (적던 값 그대로)
   render();
   window.scrollTo(0, 0);
   toast("자산을 추가했어요.");
@@ -1848,13 +1852,30 @@ document.addEventListener("focusout", (e) => {
 document.addEventListener("focusout", (e) => { if (e.target.matches("input, textarea")) setTimeout(() => { if (!document.activeElement?.matches("input, textarea")) { document.body.classList.remove("typing"); window.scrollBy(0, 0); } }, 50); });
 
 // ---------- 그리기 ----------
+let titleObs = null;
+// 버튼 줄 작은 제목: 큰 제목(.title 또는 .page-head .t)이 버튼 줄 밑으로 가려지면 보임
+function wireBarTitle() {
+  titleObs?.disconnect(); titleObs = null;
+  const scr = app.querySelector(".screen"); if (!scr) return;
+  const bar = scr.querySelector(":scope > .page-bar, :scope > .topbar");
+  const big = scr.querySelector(":scope > .title, :scope > .page-head .t, :scope > .page-head .ph-left");
+  if (!bar || !big || scr.classList.contains("fit") ) return;
+  const text = big.matches(".title-pick") ? big.firstChild.textContent.trim() : (big.matches(".ph-left") ? (big.querySelector(".t") || big) : big).textContent.trim();
+  bar.append(h("div", { class: "bar-title", text }));
+  titleObs = new IntersectionObserver(([e]) => bar.classList.toggle("titled", !e.isIntersecting && e.boundingClientRect.top < bar.getBoundingClientRect().bottom),
+    { rootMargin: `-${bar.getBoundingClientRect().height}px 0px 0px 0px`, threshold: 0 });
+  titleObs.observe(big);
+}
 function render() {
   app.replaceChildren();
   if (state === null) {
     app.append(h("div", { class: "screen" }, h("div", { class: "title", text: "기록을 읽지 못했어요." }), h("div", { class: "empty", text: "기록은 지우지 않았어요. 백업 파일이 있으면 설정에서 불러올 수 있어요." })));
     return;
   }
-  if (monthly) app.append(monthlyScreen());
+  // 매달 입력에서 연 자산 추가는 매달 입력 위에 (끝나면 매달 입력으로, 적던 값 그대로)
+  if (adding?.from === "monthly" && adding.step === "kind") app.append(kindScreen());
+  else if (adding?.from === "monthly" && adding.step === "form") { app.append(formScreen()); refreshForm(); }
+  else if (monthly) app.append(monthlyScreen());
   else if (adding?.step === "kind") app.append(kindScreen());
   else if (detail) app.append(detailScreen());
   else if (adding?.step === "form") { app.append(formScreen()); refreshForm(); }
@@ -1863,6 +1884,7 @@ function render() {
   else if (tab === "settings" && subScreen === "included") app.append(includedScreen());
   else if (tab === "settings") app.append(settingsScreen());
   else app.append(placeholder({ analysis: "분석" }[tab]));
+  wireBarTitle();
 }
 
 render();
@@ -1913,8 +1935,9 @@ const finishSwipe = (e) => {
   const ok = edge.dir === "back" && dx >= 60;
   edge = null;
   if (!ok) return;
-  if (monthly) { leaveMonthly(); return; }
   if (adding?.step === "form") { leaveForm(); return; }
+  if (adding?.from === "monthly" && adding.step === "kind") { adding = null; render(); return; }
+  if (monthly) { leaveMonthly(); return; }
   if (detail) { backToList(); return; } else if (subScreen) subScreen = null; else if (adding?.step === "kind") adding = null;
   render(); window.scrollTo(0, 0);
 };

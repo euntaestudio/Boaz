@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mask i span { position: absolute; left: 0; right: 0; text-align: center; }
 .screen.tabbed { padding-bottom: calc(48px + env(safe-area-inset-bottom)); } /* 탭 바 49 + 안전 영역에서 1 뺌: 맨 아래 목록 구분선이 탭 바 윗선과 겹쳐 한 줄로 보이게 (Tae 2026.12.22 화) */
 .screen.with-save { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
-.topbar { padding: 0 15px 0 10px; height: 40px; align-items: flex-start !important; display: flex; justify-content: space-between; align-items: center; }
+.topbar { padding: 0 15px 0 10px; height: 40px; position: relative; align-items: flex-start !important; display: flex; justify-content: space-between; align-items: center; }
 .icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .month-pick { position: relative; display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 600; line-height: 1.2; padding-right: 10px; }
 .month-pick .chev { display: flex; position: relative; top: 2.25px; } /* 공통 규칙 33: 15 글씨는 화살표 아래 끝 = 글자 바닥선 */
@@ -149,6 +149,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .page-bar .back-link, .page-bar .head-text, .page-bar .icon-btn, .topbar .icon-btn, .topbar .head-text { height: 30px; }
 .page-bar .pb-right:has(.round-btn) { align-self: flex-start; } /* 눈 버튼(40)이 버튼 줄(30)보다 커도 위로 넘치지 않게: 상태 표시줄과 안 겹침 */
 .page-bar .pb-right .icon-btn { margin-right: -11px; }
+/* 스크롤해도 맨 위 버튼 줄은 남음. 안전 영역 여백을 버튼 줄이 품어서, 붙어 있는 동안 상태 표시줄 자리도 바탕색으로 덮음 (Tae 2026.12.23 수) */
+.screen:has(> .page-bar, > .topbar) { padding-top: 0; }
+.screen > .page-bar, .screen > .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); padding-top: max(env(safe-area-inset-top), 47px); height: calc(40px + max(env(safe-area-inset-top), 47px)); }
+/* 큰 제목이 버튼 줄 밑으로 지나가면 버튼 줄 가운데에 작은 제목 (아이폰 기본 앱과 같은 방식) */
+.bar-title { position: absolute; left: 80px; right: 80px; bottom: 10px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.titled > .bar-title { opacity: 1; }
+.topbar .tb-right { display: flex; align-items: center; height: 30px; }
+.title-pick { position: relative; gap: 5px; width: fit-content; }
+.title-pick .chev { display: flex; position: relative; top: 1.2px; } /* 공통 규칙 33: 20 이상 제목은 화살표 가운데가 글자 가운데보다 2 아래 */
+.title-pick select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
+.topbar .tb-right .icon-btn { margin-right: -1px; } /* + 글자 끝이 화면 오른쪽에서 25 (자산 목록 +와 같은 자리) */
 .page-head { padding: 0 25px; height: 35px; display: flex; align-items: center; }
 .back-link { height: 44px; display: flex; align-items: center; gap: 2px; font-size: 15px; line-height: 1.2; }
 .back-link span:first-child { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; margin-right: -12px; }
